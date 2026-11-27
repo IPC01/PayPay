@@ -39,6 +39,10 @@ function getPackageColor(permissions) {
   return 'from-blue-500 to-indigo-600';
 }
 
+function isSubscriptionActive(sub) {
+  return Boolean(sub) && sub.status === 'active' && new Date(sub.expiresAt) > new Date();
+}
+
 function Packages() {
   const { authRequest } = useAuth();
   const { notify } = useNotification();
@@ -53,6 +57,7 @@ function Packages() {
   const [subscriptionStep, setSubscriptionStep] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState('');
   const [paymentNumber, setPaymentNumber] = useState('');
+  const [months, setMonths] = useState(1);
   const subscriptionHeadingRef = useRef(null);
 
   useEffect(() => {
@@ -102,9 +107,25 @@ function Packages() {
       }));
   }, [walletTypes]);
 
+  // Para cada pacote guarda a subscrição mais relevante: uma ativa (válida) tem
+  // prioridade; caso contrário, a que expira mais tarde. Assim, depois de uma
+  // renovação, o cartão deixa de mostrar uma subscrição antiga já expirada.
   const subscriptionByPackage = useMemo(() => {
     return subscriptions.reduce((map, sub) => {
-      map[sub.packageId] = sub;
+      const current = map[sub.packageId];
+      if (!current) {
+        map[sub.packageId] = sub;
+        return map;
+      }
+      const subActive = isSubscriptionActive(sub);
+      const currentActive = isSubscriptionActive(current);
+      if (subActive !== currentActive) {
+        if (subActive) map[sub.packageId] = sub;
+        return map;
+      }
+      if (new Date(sub.expiresAt || 0) > new Date(current.expiresAt || 0)) {
+        map[sub.packageId] = sub;
+      }
       return map;
     }, {});
   }, [subscriptions]);
@@ -112,11 +133,8 @@ function Packages() {
   const getSubscriptionStatus = (pack) => {
     const sub = subscriptionByPackage[pack.id];
     if (!sub) return null;
-    const isActive = sub?.status === 'active' && new Date(sub.expiresAt) > new Date();
-    const isExpired =
-      sub?.status === 'expired' ||
-      (sub?.status === 'active' && new Date(sub.expiresAt) <= new Date());
-    return { sub, isActive, isExpired };
+    const isActive = isSubscriptionActive(sub);
+    return { sub, isActive, isExpired: !isActive };
   };
 
   const openSubscription = (pack) => {
@@ -126,6 +144,7 @@ function Packages() {
     setPaymentMethod(paymentMethods[0]?.code || '');
     setPaymentNumber('');
     setAutoRenew(true);
+    setMonths(1);
   };
 
   const handleRenew = (sub) => {
@@ -134,6 +153,8 @@ function Packages() {
     setSubscriptionStep(2);
     setPaymentMethod(paymentMethods[0]?.code || '');
     setPaymentNumber('');
+    setAutoRenew(sub.autoRenew ?? true);
+    setMonths(1);
   };
 
   const closeSubscription = () => {
@@ -166,17 +187,21 @@ function Packages() {
 
     try {
       setSubscribingId(renewTarget ? renewTarget.id : activePackage.id);
-      const paymentFields = activePackage.isFree ? {} : { paymentMethod, paymentNumber };
+      const paymentFields = activePackage.isFree
+        ? {}
+        : { paymentMethod, paymentNumber, months };
 
       if (renewTarget) {
         await authRequest('/api/subscriptions/renew', {
           method: 'POST',
-          body: { id: renewTarget.id, ...paymentFields }
+          body: { id: renewTarget.id, autoRenew, ...paymentFields }
         });
         notify({
           type: 'success',
           title: 'Renovação realizada',
-          message: 'A subscrição foi renovada com sucesso.'
+          message: `A subscrição foi renovada por ${paymentFields.months || 1} ${
+            (paymentFields.months || 1) === 1 ? 'mês' : 'meses'
+          }.`
         });
       } else {
         await authRequest('/api/subscriptions/subscribe', {
@@ -336,8 +361,14 @@ function Packages() {
           ) : (
             <button
               type="button"
-              onClick={() => openSubscription(pack)}
-              disabled={subscribingId === pack.id || notConfigured}
+              onClick={() =>
+                status?.isExpired ? handleRenew(status.sub) : openSubscription(pack)
+              }
+              disabled={
+                subscribingId === pack.id ||
+                (status && subscribingId === status.sub.id) ||
+                notConfigured
+              }
               className={`inline-flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60 ${
                 notConfigured
                   ? 'bg-slate-400'
@@ -384,6 +415,7 @@ function Packages() {
       ? activePackage.promoPrice
       : activePackage.price
     : 0;
+  const activeTotal = Math.round(Number(activePrice || 0) * months * 100) / 100;
 
   const confirmDisabled =
     subscribingId !== null ||
@@ -537,12 +569,39 @@ function Packages() {
                     </div>
                     <div className="rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-900">
                       <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">
-                        Valor
+                        Total a pagar
                       </p>
                       <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        {formatCurrency(activePrice)}
+                        {formatCurrency(activeTotal)}
                       </p>
                     </div>
+                  </div>
+
+                  {/* Período */}
+                  <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900">
+                    <label
+                      htmlFor="subscription-months"
+                      className="text-[10px] uppercase tracking-[0.16em] text-slate-500"
+                    >
+                      Número de meses
+                    </label>
+                    <select
+                      id="subscription-months"
+                      value={months}
+                      onChange={(e) => setMonths(Number(e.target.value))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    >
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>
+                          {n} {n === 1 ? 'mês' : 'meses'} — {formatCurrency(Number(activePrice || 0) * n)}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      {formatCurrency(activePrice)} por mês × {months} ={' '}
+                      <strong>{formatCurrency(activeTotal)}</strong> ({months * 30} dias)
+                      {renewTarget ? ', somados ao período atual se ainda estiver ativo.' : '.'}
+                    </p>
                   </div>
 
                   {/* Método */}
@@ -746,8 +805,11 @@ function Packages() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {subscriptions.map((sub) => {
-              const isActive =
-                sub.status === 'active' && new Date(sub.expiresAt) > new Date();
+              const isActive = isSubscriptionActive(sub);
+              // Só a subscrição principal do pacote pode ser renovada; registos
+              // antigos (já substituídos por outra subscrição) ficam só como histórico.
+              const canRenew =
+                !isActive && subscriptionByPackage[sub.packageId]?.id === sub.id;
               return (
                 <div
                   key={sub.id}
@@ -795,7 +857,7 @@ function Packages() {
                     </p>
                   )}
 
-                  {!isActive && (
+                  {canRenew && (
                     <button
                       type="button"
                       onClick={() => handleRenew(sub)}

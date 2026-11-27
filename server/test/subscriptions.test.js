@@ -134,3 +134,36 @@ test('uncertain payment does not activate or renew a subscription', async (t) =>
   assert.equal(state.subscription.pricePaid, 100);
   assert.ok(state.transactions.every((tx) => tx.status === 'pending'));
 });
+
+test('subscribe for several months charges and extends by the number of months', async (t) => {
+  const state = setup(t);
+  state.req.body.months = 3;
+  const before = Date.now();
+  await SubscriptionController.subscribe(state.req, state.res);
+  assert.equal(state.res.statusCode, 200);
+  assert.equal(state.payments[0].amount, 300);
+  assert.equal(state.res.body.pricePaid, 300);
+  const days = (new Date(state.res.body.expiresAt) - before) / 86400000;
+  assert.ok(days > 89.9 && days < 90.1);
+});
+
+test('renew for several months adds the months to the subscription', async (t) => {
+  const state = setup(t);
+  state.req.body.id = state.subscription.id;
+  state.req.body.months = 2;
+  const before = Date.now();
+  await SubscriptionController.renew(state.req, state.res);
+  assert.equal(state.res.statusCode, 200);
+  assert.equal(state.subscription.status, 'active');
+  assert.equal(state.subscription.pricePaid, 300);
+  const days = (new Date(state.subscription.expiresAt) - before) / 86400000;
+  assert.ok(days > 59.9 && days < 60.1);
+});
+
+test('invalid number of months is rejected without charging', async (t) => {
+  const state = setup(t);
+  state.req.body.months = 13;
+  await SubscriptionController.subscribe(state.req, state.res);
+  assert.equal(state.res.statusCode, 400);
+  assert.equal(state.payments.length, 0);
+});
