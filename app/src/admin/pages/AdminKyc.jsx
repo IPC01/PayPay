@@ -28,7 +28,6 @@ function AdminKyc() {
   const [selectedKyc, setSelectedKyc] = useState(null);
   const [saving, setSaving] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
-  const [showRaw, setShowRaw] = useState(false);
 
   useEffect(() => {
     loadKycs();
@@ -73,7 +72,6 @@ function AdminKyc() {
       setDetailLoading(true);
       setDetailOpen(true);
       setSelectedKyc(null);
-      setShowRaw(false);
       const response = await authRequest(`/api/kyc/admin/${kycId}`);
       setSelectedKyc(response.kyc);
       setRejectionReason(response.kyc?.rejectionReason || '');
@@ -94,7 +92,6 @@ function AdminKyc() {
     setDetailOpen(false);
     setSelectedKyc(null);
     setRejectionReason('');
-    setShowRaw(false);
   };
 
   const handleReview = async (status) => {
@@ -142,27 +139,6 @@ function AdminKyc() {
       event.preventDefault();
       openKycDetails(kycId);
     }
-  };
-
-  const formatLabel = (key) =>
-    key
-      .replace(/([a-z])([A-Z])/g, '$1 $2')
-      .replace(/_/g, ' ')
-      .replace(/^./, (char) => char.toUpperCase());
-
-  const formatValue = (key, value) => {
-    if (value === null || value === undefined || value === '') return 'N/A';
-    if (typeof value === 'boolean') return value ? 'Sim' : 'Não';
-
-    const lowerKey = String(key).toLowerCase();
-    if (lowerKey.includes('date') || lowerKey.includes('at') || lowerKey.includes('dob')) {
-      const parsed = new Date(value);
-      if (!Number.isNaN(parsed.getTime())) {
-        return parsed.toLocaleString('pt-PT');
-      }
-    }
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
   };
 
   // ── Painel de detalhes (interno) ──────────────────────────────────────────
@@ -265,7 +241,9 @@ function AdminKyc() {
                         { label: 'Telefone principal', value: selectedKyc.phonePrimary },
                         { label: 'Telefone secundário', value: selectedKyc.phoneSecondary }
                       ]
-                  ).map((item) => (
+                  )
+                    .filter((item) => item.value !== null && item.value !== undefined && String(item.value).trim() !== '')
+                    .map((item) => (
                     <div
                       key={item.label}
                       className="rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-900"
@@ -274,7 +252,7 @@ function AdminKyc() {
                         {item.label}
                       </p>
                       <p className="mt-1 break-words text-xs font-semibold text-slate-900 dark:text-white">
-                        {item.value || '—'}
+                        {item.value}
                       </p>
                     </div>
                   ))}
@@ -350,55 +328,19 @@ function AdminKyc() {
                   </div>
                 )}
 
-                {/* Dados completos (colapsável) */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => setShowRaw((v) => !v)}
-                    className="flex w-full items-center justify-between px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-600 transition hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
-                  >
-                    <span>Dados completos</span>
-                    <span>{showRaw ? '−' : '+'}</span>
-                  </button>
-                  {showRaw && (
-                    <div className="space-y-3 border-t border-slate-200 px-3 py-2 dark:border-slate-700">
-                      <div>
-                        <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Cliente</p>
-                        <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {Object.entries(selectedKyc.User || {}).map(([key, value]) => (
-                            <div
-                              key={`user-${key}`}
-                              className="rounded-lg bg-slate-50 px-2.5 py-1.5 dark:bg-slate-900"
-                            >
-                              <p className="text-[10px] uppercase text-slate-500">{formatLabel(key)}</p>
-                              <p className="break-words text-xs text-slate-900 dark:text-white">
-                                {formatValue(key, value)}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">KYC</p>
-                        <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {Object.entries(selectedKyc)
-                            .filter(([key]) => key !== 'User' && key !== 'KycDocuments')
-                            .map(([key, value]) => (
-                              <div
-                                key={`kyc-${key}`}
-                                className="rounded-lg bg-slate-50 px-2.5 py-1.5 dark:bg-slate-900"
-                              >
-                                <p className="text-[10px] uppercase text-slate-500">{formatLabel(key)}</p>
-                                <p className="break-words text-xs text-slate-900 dark:text-white">
-                                  {formatValue(key, value)}
-                                </p>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                {/* Histórico da revisão (apenas quando existe) */}
+                {(selectedKyc.reviewer || (selectedKyc.status === 'REJECTED' && selectedKyc.rejectionReason)) && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {selectedKyc.reviewer && (
+                      <InfoTile label="Revisto por">{selectedKyc.reviewer}</InfoTile>
+                    )}
+                    {selectedKyc.status === 'REJECTED' && selectedKyc.rejectionReason && (
+                      <InfoTile label="Motivo da rejeição">
+                        <span className="break-words font-normal">{selectedKyc.rejectionReason}</span>
+                      </InfoTile>
+                    )}
+                  </div>
+                )}
               </div>
             ) : null}
           </div>
