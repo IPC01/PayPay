@@ -30,76 +30,59 @@ const initialKycState = {
   approvedAt: null,
   reviewer: null,
   rejectionReason: null,
-  phonePrimary: '',
-  phoneSecondary: '',
-  contactEmail: '',
-  address: '',
-  country: '',
-  province: '',
-  district: '',
-  city: '',
-  neighborhood: '',
-  street: '',
-  houseNumber: '',
-  postalCode: '',
-  sourceOfFunds: '',
-  accountPurpose: '',
-  monthlyVolume: '',
-  annualVolume: '',
-  originOfFunds: '',
-  mainOperationCountry: '',
   termsAccepted: false,
+  // Pessoa física
   firstName: '',
   lastName: '',
   otherNames: '',
-  gender: '',
-  dateOfBirth: '',
-  nationality: '',
-  documentType: 'BI',
-  documentNumber: '',
-  documentIssuedAt: '',
-  documentExpiresAt: '',
-  documentIssuer: '',
-  nuit: '',
-  occupation: '',
-  employer: '',
-  jobTitle: '',
-  selfieValidated: false,
-  documentValidated: false,
-  addressValidated: false,
-  businessName: '',
+  phonePrimary: '',
+  phoneSecondary: '',
+  // Empresa
   tradeName: '',
-  companyNuit: '',
-  registrationNumber: '',
-  registrationDate: '',
-  legalForm: '',
-  economicSector: '',
-  activityDescription: '',
   website: '',
-  socialLinks: '',
-  businessEmail: '',
-  businessPhone: '',
-  bankName: '',
-  iban: '',
-  companyMonthlyVolume: '',
-  companyAnnualVolume: '',
-  beneficialOwnerName: '',
-  beneficialOwnerNationality: '',
-  beneficialOwnerDob: '',
-  beneficialOwnerDocumentNumber: '',
-  beneficialOwnerShare: ''
+  economicSector: ''
 };
 
-const KYC_DOCUMENT_TYPE = 'BI e NUIT (scan)';
+// Sexo, data de nascimento, nacionalidade, endereço e restantes dados são
+// validados pelo administrador a partir dos documentos PDF submetidos.
+const KYC_DOCUMENTS_BY_TYPE = {
+  INDIVIDUAL: {
+    type: 'Documentos de identificação (scan)',
+    hint: 'Submeta em PDF o seu documento de identificação (BI, Passaporte ou DIRE) e o NUIT. A data de nascimento, o sexo e a nacionalidade são confirmados a partir destes documentos.',
+    short: 'BI/Passaporte/DIRE + NUIT'
+  },
+  BUSINESS: {
+    type: 'Documentos da empresa (scan)',
+    hint: 'Submeta em PDF os documentos da empresa: certidão de registo comercial, NUIT, alvará/licença, comprovativo de endereço e documentos de identificação dos sócios/representantes.',
+    short: 'Registo comercial, NUIT, alvará, sócios'
+  }
+};
+
+const ECONOMIC_SECTORS = [
+  'Agricultura e pecuária',
+  'Comércio a retalho',
+  'Comércio por grosso',
+  'Construção',
+  'Educação',
+  'Energia e recursos minerais',
+  'Hotelaria e restauração',
+  'Indústria',
+  'Serviços financeiros',
+  'Saúde',
+  'Tecnologia e telecomunicações',
+  'Transportes e logística',
+  'Turismo',
+  'Outros serviços'
+];
 
 const kycSteps = [
   { number: 1, label: 'Tipo' },
   { number: 2, label: 'Dados básicos' },
-  { number: 3, label: 'Endereço' },
-  { number: 4, label: 'Compliance' },
-  { number: 5, label: 'Documentos' },
-  { number: 6, label: 'Revisão' }
+  { number: 3, label: 'Documentos' },
+  { number: 4, label: 'Revisão' }
 ];
+
+const DOCUMENTS_STEP = 3;
 
 const STATUS_STYLES = {
   DRAFT: {
@@ -218,18 +201,16 @@ function Kyc() {
       1: ['type'],
       2:
         kyc.type === 'INDIVIDUAL'
-          ? ['firstName', 'lastName', 'dateOfBirth', 'nationality', 'documentNumber']
-          : ['businessName', 'companyNuit', 'registrationNumber', 'legalForm'],
-      3: ['country', 'city', 'address'],
-      4: ['sourceOfFunds', 'accountPurpose', 'monthlyVolume', 'annualVolume'],
-      5: ['documents'],
-      6: ['termsAccepted']
+          ? ['firstName', 'lastName', 'phonePrimary']
+          : ['tradeName', 'website', 'economicSector'],
+      3: ['documents'],
+      4: ['termsAccepted']
     };
     return stepFields[stepNumber] || [];
   };
 
   const isStepComplete = (stepNumber) => {
-    if (stepNumber === 5) return documents.length > 0;
+    if (stepNumber === DOCUMENTS_STEP) return documents.length > 0;
     return getRequiredFieldsForStep(stepNumber).every((field) => isFilled(kyc[field]));
   };
 
@@ -245,38 +226,6 @@ function Kyc() {
     if (step > firstIncomplete) setStep(firstIncomplete);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kyc, documents, step]);
-
-  // Compõe o endereço a partir das partes. Não inclui kyc.address nas
-  // dependências para evitar loops, e usa setKyc funcional para não
-  // causar re-render desnecessário quando nada muda.
-  useEffect(() => {
-    const composedAddress = [
-      kyc.street,
-      kyc.houseNumber,
-      kyc.neighborhood,
-      kyc.city,
-      kyc.district,
-      kyc.province,
-      kyc.country
-    ]
-      .filter((part) => part && String(part).trim() !== '')
-      .join(', ');
-
-    setKyc((prev) =>
-      composedAddress && composedAddress !== prev.address
-        ? { ...prev, address: composedAddress }
-        : prev
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    kyc.street,
-    kyc.houseNumber,
-    kyc.neighborhood,
-    kyc.city,
-    kyc.district,
-    kyc.province,
-    kyc.country
-  ]);
 
   const canAccessStep = (stepNumber) => stepNumber <= getFirstIncompleteStep();
   const canAdvanceCurrentStep = () => isStepComplete(step);
@@ -342,29 +291,6 @@ function Kyc() {
       return;
     }
 
-    if (!kyc.dateOfBirth) {
-      notify({
-        type: 'error',
-        title: 'Data de nascimento necessária',
-        message: 'Por favor, informe sua data de nascimento.'
-      });
-      setStep(2);
-      return;
-    }
-
-    const birthDate = new Date(kyc.dateOfBirth);
-    const adultDate = new Date();
-    adultDate.setFullYear(adultDate.getFullYear() - 18);
-    if (birthDate > adultDate) {
-      notify({
-        type: 'error',
-        title: 'Idade inválida',
-        message: 'Você precisa ter pelo menos 18 anos para completar o KYC.'
-      });
-      setStep(2);
-      return;
-    }
-
     try {
       await saveDraft();
       await authRequest('/api/kyc/submit', { method: 'POST' });
@@ -422,7 +348,7 @@ function Kyc() {
         method: 'POST',
         body: {
           kycId: kycData.id,
-          type: KYC_DOCUMENT_TYPE,
+          type: documentInfo.type,
           file: base64,
           fileName: shortenFileName(uploadFile.name)
         }
@@ -487,9 +413,7 @@ function Kyc() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kyc, documents]);
 
-  const adultMaxDate = new Date(new Date().setFullYear(new Date().getFullYear() - 18))
-    .toISOString()
-    .split('T')[0];
+  const documentInfo = KYC_DOCUMENTS_BY_TYPE[kyc.type] || KYC_DOCUMENTS_BY_TYPE.INDIVIDUAL;
 
   if (loading) {
     return (
@@ -647,8 +571,8 @@ function Kyc() {
                       </p>
                       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                         {option === 'INDIVIDUAL'
-                          ? 'Informações pessoais e documentos de identificação.'
-                          : 'Dados de empresa, registo comercial e UBO.'}
+                          ? 'Nome, contactos e documentos de identificação em PDF.'
+                          : 'Nome comercial, website, setor e documentos da empresa em PDF.'}
                       </p>
                     </button>
                   );
@@ -666,13 +590,13 @@ function Kyc() {
               {kyc.type === 'INDIVIDUAL' ? (
                 <div className="grid gap-3 md:grid-cols-2">
                   <Field
-                    label="Nome próprio"
+                    label="Nome próprio *"
                     name="firstName"
                     value={kyc.firstName}
                     onChange={handleFieldChange}
                   />
                   <Field
-                    label="Apelido"
+                    label="Apelido *"
                     name="lastName"
                     value={kyc.lastName}
                     onChange={handleFieldChange}
@@ -684,238 +608,63 @@ function Kyc() {
                     onChange={handleFieldChange}
                   />
                   <Field
-                    label="Telefone principal"
+                    label="Telefone principal *"
                     name="phonePrimary"
+                    type="tel"
                     value={kyc.phonePrimary}
                     onChange={handleFieldChange}
                   />
                   <Field
                     label="Telefone secundário"
                     name="phoneSecondary"
+                    type="tel"
                     value={kyc.phoneSecondary}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="Email alternativo"
-                    name="contactEmail"
-                    value={kyc.contactEmail}
-                    onChange={handleFieldChange}
-                  />
-                  <SelectField
-                    label="Sexo"
-                    name="gender"
-                    value={kyc.gender}
-                    onChange={handleFieldChange}
-                    options={[
-                      { value: '', label: 'Selecione' },
-                      { value: 'Masculino', label: 'Masculino' },
-                      { value: 'Feminino', label: 'Feminino' },
-                      { value: 'Outro', label: 'Outro' },
-                      { value: 'Prefiro não dizer', label: 'Prefiro não dizer' }
-                    ]}
-                  />
-                  <Field
-                    label="Data de nascimento"
-                    name="dateOfBirth"
-                    type="date"
-                    max={adultMaxDate}
-                    value={kyc.dateOfBirth}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="Nacionalidade"
-                    name="nationality"
-                    value={kyc.nationality}
-                    onChange={handleFieldChange}
-                  />
-                  <SelectField
-                    label="Tipo de documento"
-                    name="documentType"
-                    value={kyc.documentType}
-                    onChange={handleFieldChange}
-                    options={[
-                      { value: 'BI', label: 'BI' },
-                      { value: 'PASSAPORTE', label: 'Passaporte' },
-                      { value: 'DIRE', label: 'DIRE' }
-                    ]}
-                  />
-                  <Field
-                    label="Número documento"
-                    name="documentNumber"
-                    value={kyc.documentNumber}
                     onChange={handleFieldChange}
                   />
                 </div>
               ) : (
                 <div className="grid gap-3 md:grid-cols-2">
                   <Field
-                    label="Razão social"
-                    name="businessName"
-                    value={kyc.businessName}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="Nome comercial"
+                    label="Nome comercial *"
                     name="tradeName"
                     value={kyc.tradeName}
                     onChange={handleFieldChange}
                   />
                   <Field
-                    label="NUIT"
-                    name="companyNuit"
-                    value={kyc.companyNuit}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="N.º de registo comercial"
-                    name="registrationNumber"
-                    value={kyc.registrationNumber}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="Data de constituição"
-                    name="registrationDate"
-                    type="date"
-                    value={kyc.registrationDate}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="Forma jurídica"
-                    name="legalForm"
-                    value={kyc.legalForm}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="Setor económico"
-                    name="economicSector"
-                    value={kyc.economicSector}
-                    onChange={handleFieldChange}
-                  />
-                  <Field
-                    label="Website"
+                    label="Website *"
                     name="website"
+                    type="url"
                     value={kyc.website}
                     onChange={handleFieldChange}
                   />
+                  <SelectField
+                    label="Setor económico *"
+                    name="economicSector"
+                    value={kyc.economicSector}
+                    onChange={handleFieldChange}
+                    options={[
+                      { value: '', label: 'Selecione' },
+                      ...ECONOMIC_SECTORS.map((sector) => ({ value: sector, label: sector }))
+                    ]}
+                  />
                 </div>
               )}
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {kyc.type === 'INDIVIDUAL'
+                  ? 'Sexo, data de nascimento e nacionalidade serão confirmados pelos documentos que vai submeter.'
+                  : 'Os restantes dados da empresa serão confirmados pelos documentos PDF que vai submeter.'}
+              </p>
             </div>
           )}
 
-          {/* Step 3 */}
-          {step === 3 && (
-            <div className="space-y-4">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Endereço
-              </h2>
-              <div className="grid gap-3 md:grid-cols-2">
-                <Field
-                  label="País"
-                  name="country"
-                  value={kyc.country}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Província"
-                  name="province"
-                  value={kyc.province}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Distrito"
-                  name="district"
-                  value={kyc.district}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Cidade/Vila"
-                  name="city"
-                  value={kyc.city}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Bairro"
-                  name="neighborhood"
-                  value={kyc.neighborhood}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Avenida/Rua"
-                  name="street"
-                  value={kyc.street}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Número/Casa"
-                  name="houseNumber"
-                  value={kyc.houseNumber}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Código Postal"
-                  name="postalCode"
-                  value={kyc.postalCode}
-                  onChange={handleFieldChange}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Step 4 */}
-          {step === 4 && (
-            <div className="space-y-4">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Compliance
-              </h2>
-              <div className="grid gap-3 md:grid-cols-2">
-                <Field
-                  label="Fonte de rendimentos"
-                  name="sourceOfFunds"
-                  value={kyc.sourceOfFunds}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Finalidade da conta"
-                  name="accountPurpose"
-                  value={kyc.accountPurpose}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Volume mensal esperado"
-                  name="monthlyVolume"
-                  value={kyc.monthlyVolume}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Volume anual esperado"
-                  name="annualVolume"
-                  value={kyc.annualVolume}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="Origem dos fundos"
-                  name="originOfFunds"
-                  value={kyc.originOfFunds}
-                  onChange={handleFieldChange}
-                />
-                <Field
-                  label="País principal de operação"
-                  name="mainOperationCountry"
-                  value={kyc.mainOperationCountry}
-                  onChange={handleFieldChange}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Step 5 */}
-          {step === 5 && (
+          {/* Step 3: documentos */}
+          {step === DOCUMENTS_STEP && (
             <div className="space-y-4">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                 Upload de documentos
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Submeta um único scan em PDF com o seu BI e o NUIT.
+                {documentInfo.hint} Pode enviar vários ficheiros.
               </p>
 
               <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900">
@@ -958,7 +707,7 @@ function Kyc() {
                       : 'Selecionar scan em PDF'}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Apenas formato PDF (BI + NUIT), máximo 10 MB
+                    Apenas formato PDF ({documentInfo.short}), máximo 10 MB
                   </p>
                 </label>
 
@@ -1030,8 +779,8 @@ function Kyc() {
             </div>
           )}
 
-          {/* Step 6 */}
-          {step === 6 && (
+          {/* Step 4: revisão */}
+          {step === 4 && (
             <div className="space-y-4">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                 Revisão
@@ -1047,17 +796,28 @@ function Kyc() {
                       label: 'Tipo',
                       value: kyc.type === 'INDIVIDUAL' ? 'Pessoa Física' : 'Empresa'
                     },
-                    {
-                      label: 'Contacto',
-                      value: `${kyc.contactEmail || 'Sem email'} · ${
-                        kyc.phonePrimary || 'Sem telefone'
-                      }`
-                    },
-                    { label: 'Endereço', value: kyc.address || 'Sem endereço' },
-                    {
-                      label: 'Volume anual previsto',
-                      value: kyc.annualVolume || 'Não informado'
-                    }
+                    ...(kyc.type === 'INDIVIDUAL'
+                      ? [
+                          {
+                            label: 'Nome',
+                            value:
+                              [kyc.firstName, kyc.otherNames, kyc.lastName]
+                                .filter((part) => part && String(part).trim())
+                                .join(' ') || 'Não informado'
+                          },
+                          {
+                            label: 'Telefones',
+                            value:
+                              [kyc.phonePrimary, kyc.phoneSecondary].filter(Boolean).join(' · ') ||
+                              'Não informado'
+                          }
+                        ]
+                      : [
+                          { label: 'Nome comercial', value: kyc.tradeName || 'Não informado' },
+                          { label: 'Website', value: kyc.website || 'Não informado' },
+                          { label: 'Setor económico', value: kyc.economicSector || 'Não informado' }
+                        ]),
+                    { label: 'Documentos PDF', value: `${documents.length} enviado(s)` }
                   ].map((item) => (
                     <div
                       key={item.label}

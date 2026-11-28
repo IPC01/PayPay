@@ -7,13 +7,13 @@ async function seedUsers() {
 
   const users = [
     {
-      name: 'Admin System',
+      name: 'Stelio Mondlane',
       email: 'stelioacaciomondlane@gmail.com',
       password: '123456',
       roleId: adminRole.id
     },
     {
-      name: 'Stelio Mondlane',
+      name: 'Stelio Involution',
       email: 'stelioinvolution@gmail.com',
       password: '123456',
       roleId: userRole.id

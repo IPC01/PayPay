@@ -161,7 +161,8 @@ async function ensureWithdrawalReferenceColumns() {
     ['wallet_types', 'currency', { type: DataTypes.STRING(3), allowNull: false, defaultValue: 'MZN' }],
     ['wallets', 'reference', { type: DataTypes.STRING(8), allowNull: true }],
     ['withdrawal_requests', 'reference', { type: DataTypes.STRING, allowNull: true }],
-    ['transactions', 'originalTransactionId', { type: DataTypes.UUID, allowNull: true }]
+    ['transactions', 'originalTransactionId', { type: DataTypes.UUID, allowNull: true }],
+    ['api_keys', 'keyEncrypted', { type: DataTypes.TEXT, allowNull: true }]
   ]) {
     const table = await queryInterface.describeTable(tableName);
     if (!table[columnName]) {

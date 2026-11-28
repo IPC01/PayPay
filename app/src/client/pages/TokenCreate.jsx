@@ -61,6 +61,156 @@ function renderTypeLogo(logo, provider) {
   return logo;
 }
 
+const REVEAL_VISIBLE_SECONDS = 60;
+
+/**
+ * Painel para rever o token de uma chave existente. Fica fora de KeyDetails
+ * (componente recriado a cada render) para que o campo de palavra-passe não
+ * perca o foco nem o valor durante a sincronização automática da lista.
+ */
+function RevealTokenPanel({ apiKey, onCopy }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [token, setToken] = useState(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
+  // O token só fica visível durante alguns segundos e depois é escondido.
+  useEffect(() => {
+    if (!token) return undefined;
+    const timer = setInterval(() => {
+      setSecondsLeft((current) => {
+        if (current <= 1) {
+          setToken(null);
+          return 0;
+        }
+        return current - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [token]);
+
+  const close = () => {
+    setOpen(false);
+    setPassword('');
+    setError('');
+    setToken(null);
+  };
+
+  const handleReveal = async (event) => {
+    event.preventDefault();
+    if (!password || loading) return;
+    try {
+      setLoading(true);
+      setError('');
+      const response = await api.post(`/api/keys/${apiKey.id}/reveal`, { password });
+      setToken(response.token);
+      setSecondsLeft(REVEAL_VISIBLE_SECONDS);
+      setPassword('');
+    } catch (err) {
+      setError(err.message || 'Não foi possível mostrar o token.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-brand-600">
+            Token de acesso
+          </p>
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+            {apiKey.canReveal
+              ? 'Por segurança, confirme a sua palavra-passe para ver o token.'
+              : 'Esta chave foi criada antes desta funcionalidade e o token não pode ser mostrado. Crie uma nova chave se precisar dele.'}
+          </p>
+        </div>
+        {apiKey.canReveal && !open && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="shrink-0 rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
+          >
+            Ver token
+          </button>
+        )}
+      </div>
+
+      {apiKey.canReveal && open && !token && (
+        <form onSubmit={handleReveal} className="mt-3 space-y-2">
+          <label className="block">
+            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+              Palavra-passe
+            </span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </label>
+          {error && (
+            <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={close}
+              disabled={loading}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={!password || loading}
+              className="rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? 'A verificar...' : 'Confirmar e ver token'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {token && (
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center gap-2 rounded-xl bg-slate-100 p-3 dark:bg-slate-900">
+            <code className="flex-1 break-all rounded-lg bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {token}
+            </code>
+            <button
+              type="button"
+              onClick={() => onCopy(token)}
+              className="shrink-0 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700"
+            >
+              Copiar
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              O token será escondido em {secondsLeft}s.
+            </p>
+            <button
+              type="button"
+              onClick={close}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              Esconder
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ApiKeys() {
   const [apiKeys, setApiKeys] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -753,6 +903,9 @@ function ApiKeys() {
       )}
 
       {selectedKey && <KeyDetails />}
+      {selectedKey && (
+        <RevealTokenPanel key={selectedKey.id} apiKey={selectedKey} onCopy={copyToClipboard} />
+      )}
 
       {creationOpen && (
         <section
@@ -1036,7 +1189,7 @@ function ApiKeys() {
                 Chave gerada com sucesso
               </h2>
               <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                Esta é a única vez que o token será exibido.
+                Pode voltar a vê-lo mais tarde nos detalhes da chave, confirmando a sua palavra-passe.
               </p>
             </div>
           </div>
@@ -1047,8 +1200,7 @@ function ApiKeys() {
                 Importante!
               </p>
               <p className="mt-1 text-[11px] text-rose-800 dark:text-rose-300">
-                Copie o token e armazene-o em local seguro. Se o perder, precisará gerar uma nova
-                chave.
+                Copie o token e armazene-o em local seguro. Não o partilhe com ninguém.
               </p>
             </div>
 

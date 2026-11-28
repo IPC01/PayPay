@@ -26,6 +26,13 @@ ApiKey.init(
       allowNull: false
     },
 
+    // Cópia cifrada (AES-256-GCM) da chave, para o dono a poder rever
+    // depois de confirmar a palavra-passe. Nula em chaves antigas.
+    keyEncrypted: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+
     expiresAt: {
       type: DataTypes.DATE,
       allowNull: true

@@ -6,16 +6,6 @@ async function seedPackages() {
 
   const packages = [
     {
-      code: 'desenvolvedor',
-      name: 'Desenvolvedor',
-      price: 0.0,
-      description: 'Pacote gratuito para desenvolvimento e testes. Dá acesso apenas às APIs de teste (mock), sem transações reais.',
-      permissionsGranted: 'transaction:c2b_test',
-      permissionsDenied: 'transaction:c2b,transaction:b2c',
-      isFree: true,
-      active: true
-    },
-    {
       code: 'empresa',
       name: 'Empresa',
       price: 499.9,

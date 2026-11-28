@@ -1,4 +1,4 @@
-﻿const router = require('express').Router();
+const router = require('express').Router();
 
 const ApiKeyController = require('../controllers/ApiKeyController');
 const authMiddleware = require('../middleware/authMiddleware');
@@ -13,6 +13,12 @@ router.post(
   '/',
   authMiddleware,
   ApiKeyController.create
+);
+
+router.post(
+  '/:id/reveal',
+  authMiddleware,
+  ApiKeyController.reveal
 );
 
 router.patch(

@@ -1,12 +1,39 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const {
   ApiKey,
   ApiKeyScope,
   ApiKeyWallet,
   Permission,
-  Wallet
+  Wallet,
+  User
 } = require('../models');
+const { encryptApiKey, decryptApiKey } = require('../helpers/apiKeyCrypto');
+
+// Limita tentativas erradas de palavra-passe ao revelar chaves (por utilizador).
+const REVEAL_MAX_FAILURES = 5;
+const REVEAL_WINDOW_MS = 15 * 60 * 1000;
+const revealFailures = new Map();
+
+function isRevealBlocked(userId) {
+  const entry = revealFailures.get(userId);
+  if (!entry) return false;
+  if (Date.now() - entry.firstAt > REVEAL_WINDOW_MS) {
+    revealFailures.delete(userId);
+    return false;
+  }
+  return entry.count >= REVEAL_MAX_FAILURES;
+}
+
+function registerRevealFailure(userId) {
+  const entry = revealFailures.get(userId);
+  if (!entry || Date.now() - entry.firstAt > REVEAL_WINDOW_MS) {
+    revealFailures.set(userId, { count: 1, firstAt: Date.now() });
+  } else {
+    entry.count += 1;
+  }
+}
 const { hasApprovedKyc } = require('../helpers/kycHelper');
 const { hasActivePackage, getAllowedScopesForUser } = require('../helpers/subscriptionHelper');
 
@@ -87,7 +114,8 @@ class ApiKeyController {
         userId,
         name,
         expiresAt,
-        keyHash
+        keyHash,
+        keyEncrypted: encryptApiKey(rawKey)
       });
 
       for (const scopeName of scopes) {
@@ -158,7 +186,8 @@ class ApiKeyController {
           'expiresAt',
           'isActive',
           'lastUsedAt',
-          'createdAt'
+          'createdAt',
+          'keyEncrypted'
         ],
 
         include: [
@@ -170,8 +199,12 @@ class ApiKeyController {
         ]
       });
 
+      // Nunca devolve a chave cifrada: só indica se pode ser revelada.
       return res.json({
-        apiKeys
+        apiKeys: apiKeys.map((apiKey) => {
+          const { keyEncrypted, ...data } = apiKey.toJSON();
+          return { ...data, canReveal: Boolean(keyEncrypted) };
+        })
       });
 
     } catch (error) {
@@ -255,6 +288,57 @@ class ApiKeyController {
     }
   }
 
+  // Mostra a chave em claro depois de confirmar a palavra-passe do utilizador.
+  async reveal(req, res) {
+    const userId = req.user.userId;
+    const password = req.body?.password;
+    if (req.body) delete req.body.password;
+
+    try {
+      if (typeof password !== 'string' || password.length === 0) {
+        return res.status(400).json({ error: 'Informe a sua palavra-passe para ver a chave.' });
+      }
+
+      if (isRevealBlocked(userId)) {
+        return res.status(429).json({
+          error: 'Demasiadas tentativas com palavra-passe errada. Tente novamente dentro de 15 minutos.'
+        });
+      }
+
+      const user = await User.findByPk(userId, { attributes: ['passwordHash'] });
+      if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+        registerRevealFailure(userId);
+        return res.status(403).json({ error: 'Palavra-passe incorreta.' });
+      }
+      revealFailures.delete(userId);
+
+      const apiKey = await ApiKey.findOne({ where: { id: req.params.id, userId } });
+      if (!apiKey) {
+        return res.status(404).json({ error: 'API key not found' });
+      }
+
+      if (!apiKey.keyEncrypted) {
+        return res.status(409).json({
+          error: 'Esta chave foi criada antes desta funcionalidade e não pode ser revelada. Crie uma nova chave se precisar dela.'
+        });
+      }
+
+      const rawKey = decryptApiKey(apiKey.keyEncrypted);
+      res.set('Cache-Control', 'no-store');
+      return res.json({
+        id: apiKey.id,
+        name: apiKey.name,
+        tokenType: 'Bearer',
+        token: rawKey,
+        authorizationHeader: `Bearer ${rawKey}`,
+        expiresAt: apiKey.expiresAt
+      });
+    } catch (error) {
+      console.error('API key reveal failed:', error.message);
+      return res.status(500).json({ error: 'Não foi possível mostrar a chave. Tente novamente.' });
+    }
+  }
+
   async delete(req, res) {
     try {
 
@@ -292,3 +376,4 @@ class ApiKeyController {
 }
 
 module.exports = new ApiKeyController();
+module.exports._resetRevealFailures = () => revealFailures.clear();

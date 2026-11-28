@@ -53,28 +53,23 @@ async function saveKycFile(base64, filename) {
   };
 }
 
-function normalizeDateOnly(value) {
-  if (value === undefined || value === null || value === '') {
-    return null;
-  }
+const KYC_TYPES = ['INDIVIDUAL', 'BUSINESS'];
 
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString().slice(0, 10);
-  }
+const KYC_FIELDS_BY_TYPE = {
+  INDIVIDUAL: ['firstName', 'lastName', 'otherNames', 'phonePrimary', 'phoneSecondary'],
+  BUSINESS: ['tradeName', 'website', 'economicSector']
+};
 
-  const stringValue = String(value).trim();
-  if (!stringValue) {
-    return null;
-  }
+const KYC_REQUIRED_BY_TYPE = {
+  INDIVIDUAL: { firstName: 'Nome próprio', lastName: 'Apelido', phonePrimary: 'Telefone principal' },
+  BUSINESS: { tradeName: 'Nome comercial', website: 'Website', economicSector: 'Setor económico' }
+};
 
-  const isoDate = stringValue.split('T')[0];
-  const date = new Date(isoDate);
-
-  if (!Number.isNaN(date.getTime())) {
-    return date.toISOString().slice(0, 10);
-  }
-
-  return null;
+function missingKycFields(kyc) {
+  const required = KYC_REQUIRED_BY_TYPE[kyc.type] || KYC_REQUIRED_BY_TYPE.INDIVIDUAL;
+  return Object.entries(required)
+    .filter(([field]) => !kyc[field] || !String(kyc[field]).trim())
+    .map(([, label]) => label);
 }
 
 class KycController {
@@ -163,64 +158,15 @@ class KycController {
     try {
       const userId = req.user.userId;
       const payload = req.body;
-      const safeFields = {
-        type: payload.type,
-        phonePrimary: payload.phonePrimary,
-        phoneSecondary: payload.phoneSecondary,
-        contactEmail: payload.contactEmail,
-        address: payload.address,
-        country: payload.country,
-        province: payload.province,
-        district: payload.district,
-        city: payload.city,
-        neighborhood: payload.neighborhood,
-        street: payload.street,
-        houseNumber: payload.houseNumber,
-        postalCode: payload.postalCode,
-        sourceOfFunds: payload.sourceOfFunds,
-        accountPurpose: payload.accountPurpose,
-        monthlyVolume: payload.monthlyVolume,
-        annualVolume: payload.annualVolume,
-        originOfFunds: payload.originOfFunds,
-        mainOperationCountry: payload.mainOperationCountry,
-        termsAccepted: payload.termsAccepted,
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        otherNames: payload.otherNames,
-        gender: payload.gender,
-        dateOfBirth: normalizeDateOnly(payload.dateOfBirth),
-        nationality: payload.nationality,
-        documentType: payload.documentType,
-        documentNumber: payload.documentNumber,
-        documentIssuedAt: normalizeDateOnly(payload.documentIssuedAt),
-        documentExpiresAt: normalizeDateOnly(payload.documentExpiresAt),
-        documentIssuer: payload.documentIssuer,
-        nuit: payload.nuit,
-        occupation: payload.occupation,
-        employer: payload.employer,
-        jobTitle: payload.jobTitle,
-        businessName: payload.businessName,
-        tradeName: payload.tradeName,
-        companyNuit: payload.companyNuit,
-        registrationNumber: payload.registrationNumber,
-        registrationDate: normalizeDateOnly(payload.registrationDate),
-        legalForm: payload.legalForm,
-        economicSector: payload.economicSector,
-        activityDescription: payload.activityDescription,
-        website: payload.website,
-        socialLinks: payload.socialLinks,
-        businessEmail: payload.businessEmail,
-        businessPhone: payload.businessPhone,
-        bankName: payload.bankName,
-        iban: payload.iban,
-        companyMonthlyVolume: payload.companyMonthlyVolume,
-        companyAnnualVolume: payload.companyAnnualVolume,
-        beneficialOwnerName: payload.beneficialOwnerName,
-        beneficialOwnerNationality: payload.beneficialOwnerNationality,
-        beneficialOwnerDob: normalizeDateOnly(payload.beneficialOwnerDob),
-        beneficialOwnerDocumentNumber: payload.beneficialOwnerDocumentNumber,
-        beneficialOwnerShare: payload.beneficialOwnerShare
-      };
+      const type = KYC_TYPES.includes(payload.type) ? payload.type : 'INDIVIDUAL';
+      // KYC reduzido: só se recolhem os dados básicos; o resto (sexo, data de
+      // nascimento, nacionalidade, endereço, dados da empresa...) é confirmado
+      // pelo administrador a partir dos documentos PDF.
+      const safeFields = { type, termsAccepted: Boolean(payload.termsAccepted) };
+      for (const field of KYC_FIELDS_BY_TYPE[type]) {
+        const value = payload[field];
+        safeFields[field] = value === undefined || value === null ? null : String(value).trim() || null;
+      }
       let kyc = await Kyc.findOne({ where: { userId } });
 
       if (kyc) {
@@ -249,6 +195,16 @@ class KycController {
 
       if (!kyc.termsAccepted) {
         return res.status(400).json({ error: 'É necessário aceitar os termos KYC para submeter.' });
+      }
+
+      const missing = missingKycFields(kyc);
+      if (missing.length) {
+        return res.status(400).json({ error: `Preencha os campos obrigatórios: ${missing.join(', ')}.` });
+      }
+
+      const documentCount = await KycDocument.count({ where: { kycId: kyc.id } });
+      if (!documentCount) {
+        return res.status(400).json({ error: 'Envie pelo menos um documento em PDF antes de submeter.' });
       }
 
       await kyc.update({
@@ -406,3 +362,4 @@ class KycController {
 }
 
 module.exports = new KycController();
+module.exports.missingKycFields = missingKycFields;
