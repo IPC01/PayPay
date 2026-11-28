@@ -176,7 +176,6 @@ function AdminSubscriptions() {
                 {STATUS_LABELS[sub.status] || sub.status}
               </span>
             </InfoTile>
-            <InfoTile label="Auto-renovação">{sub.autoRenew ? 'Sim' : 'Não'}</InfoTile>
             <InfoTile label="Início">{formatDate(sub.startedAt)}</InfoTile>
             <InfoTile label="Expira">{formatDate(sub.expiresAt)}</InfoTile>
           </div>
@@ -296,7 +295,6 @@ function AdminSubscriptions() {
                       <th className="px-4 py-4">Status</th>
                       <th className="px-4 py-4">Início</th>
                       <th className="px-4 py-4">Expira</th>
-                      <th className="px-4 py-4">Auto-renovação</th>
                       <th className="px-4 py-4">Valor pago</th>
                       <th className="px-4 py-4">Pagamento</th>
                     </tr>
@@ -332,9 +330,6 @@ function AdminSubscriptions() {
                         </td>
                         <td className="px-4 py-4 text-slate-600 dark:text-slate-300">
                           {formatDate(sub.expiresAt)}
-                        </td>
-                        <td className="px-4 py-4 text-slate-600 dark:text-slate-300">
-                          {sub.autoRenew ? 'Sim' : 'Não'}
                         </td>
                         <td className="px-4 py-4 text-slate-600 dark:text-slate-300">
                           {formatCurrency(sub.pricePaid)}
@@ -408,12 +403,6 @@ function AdminSubscriptions() {
                         <span className="block uppercase tracking-wider">Valor pago</span>
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {formatCurrency(sub.pricePaid)}
-                        </span>
-                      </div>
-                      <div className="text-right">
-                        <span className="block uppercase tracking-wider">Auto-renovação</span>
-                        <span className="text-slate-700 dark:text-slate-300">
-                          {sub.autoRenew ? 'Sim' : 'Não'}
                         </span>
                       </div>
                     </div>

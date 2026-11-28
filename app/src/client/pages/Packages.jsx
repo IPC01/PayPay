@@ -51,7 +51,6 @@ function Packages() {
   const [walletTypes, setWalletTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [subscribingId, setSubscribingId] = useState(null);
-  const [autoRenew, setAutoRenew] = useState(true);
   const [activePackage, setActivePackage] = useState(null);
   const [renewTarget, setRenewTarget] = useState(null);
   const [subscriptionStep, setSubscriptionStep] = useState(1);
@@ -130,6 +129,12 @@ function Packages() {
     }, {});
   }, [subscriptions]);
 
+  // O cliente só pode ter uma subscrição ativa de cada vez.
+  const currentActive = useMemo(
+    () => subscriptions.find((sub) => isSubscriptionActive(sub)) || null,
+    [subscriptions]
+  );
+
   const getSubscriptionStatus = (pack) => {
     const sub = subscriptionByPackage[pack.id];
     if (!sub) return null;
@@ -143,7 +148,6 @@ function Packages() {
     setSubscriptionStep(1);
     setPaymentMethod(paymentMethods[0]?.code || '');
     setPaymentNumber('');
-    setAutoRenew(true);
     setMonths(1);
   };
 
@@ -153,7 +157,6 @@ function Packages() {
     setSubscriptionStep(2);
     setPaymentMethod(paymentMethods[0]?.code || '');
     setPaymentNumber('');
-    setAutoRenew(sub.autoRenew ?? true);
     setMonths(1);
   };
 
@@ -194,19 +197,19 @@ function Packages() {
       if (renewTarget) {
         await authRequest('/api/subscriptions/renew', {
           method: 'POST',
-          body: { id: renewTarget.id, autoRenew, ...paymentFields }
+          body: { id: renewTarget.id, ...paymentFields }
         });
         notify({
           type: 'success',
-          title: 'Renovação realizada',
-          message: `A subscrição foi renovada por ${paymentFields.months || 1} ${
-            (paymentFields.months || 1) === 1 ? 'mês' : 'meses'
-          }.`
+          title: isExtension ? 'Subscrição estendida' : 'Renovação realizada',
+          message: `A subscrição foi ${isExtension ? 'estendida' : 'renovada'} por ${
+            paymentFields.months || 1
+          } ${(paymentFields.months || 1) === 1 ? 'mês' : 'meses'}.`
         });
       } else {
         await authRequest('/api/subscriptions/subscribe', {
           method: 'POST',
-          body: { packageId: activePackage.id, autoRenew, ...paymentFields }
+          body: { packageId: activePackage.id, ...paymentFields }
         });
         notify({
           type: 'success',
@@ -337,12 +340,6 @@ function Packages() {
               <span>
                 Expira: <strong>{formatDate(status.sub.expiresAt)}</strong>
               </span>
-              {status.sub.autoRenew && (
-                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                  <RefreshCw className="h-3 w-3" />
-                  Auto
-                </span>
-              )}
             </div>
           </div>
         )}
@@ -352,11 +349,12 @@ function Packages() {
           {status?.isActive ? (
             <button
               type="button"
-              disabled
-              className="inline-flex w-full cursor-not-allowed items-center justify-center rounded-xl bg-emerald-100 px-4 py-2.5 text-sm font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+              onClick={() => handleRenew(status.sub)}
+              disabled={subscribingId === status.sub.id || notConfigured}
+              className="inline-flex w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Check className="mr-2 h-4 w-4" />
-              Já subscrito
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Estender subscrição
             </button>
           ) : (
             <button
@@ -379,6 +377,11 @@ function Packages() {
                 <>
                   <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
                   A subscrever...
+                </>
+              ) : currentActive ? (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  Mudar para este pacote
                 </>
               ) : status?.isExpired ? (
                 <>
@@ -416,6 +419,19 @@ function Packages() {
       : activePackage.price
     : 0;
   const activeTotal = Math.round(Number(activePrice || 0) * months * 100) / 100;
+  // Estender = pagar mais tempo da subscrição que está ativa neste momento.
+  const isExtension = Boolean(renewTarget && isSubscriptionActive(renewTarget));
+  // Mudar = ativar outro pacote enquanto há uma subscrição ativa (que será substituída).
+  const isSwitch = Boolean(
+    activePackage && currentActive && currentActive.packageId !== activePackage.id
+  );
+  const flowLabel = isExtension
+    ? 'Extensão'
+    : isSwitch
+      ? 'Mudança de pacote'
+      : renewTarget
+        ? 'Renovação'
+        : 'Subscrição';
 
   const confirmDisabled =
     subscribingId !== null ||
@@ -430,7 +446,7 @@ function Packages() {
         <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-slate-700 dark:bg-slate-800">
           <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-[0.2em] text-slate-500">
-              {renewTarget ? 'Renovação' : 'Subscrição'}
+              {flowLabel}
             </p>
             <p className="mt-0.5 truncate text-sm font-semibold text-slate-900 dark:text-white">
               {activePackage.name}
@@ -456,11 +472,26 @@ function Packages() {
             tabIndex={-1}
             className="text-base font-bold text-slate-900 dark:text-white sm:text-lg"
           >
-            {renewTarget ? 'Renovação' : 'Subscrição'}: {activePackage.name}
+            {flowLabel}: {activePackage.name}
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Complete os passos abaixo para pagar diretamente na API de pagamentos.
           </p>
+
+          {isExtension && (
+            <div className="mt-3 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+              A sua subscrição está ativa até <strong>{formatDate(renewTarget.expiresAt)}</strong>.
+              Os meses pagos agora são somados a essa data.
+            </div>
+          )}
+          {isSwitch && (
+            <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+              Já tem o pacote <strong>{currentActive.Package?.name || 'atual'}</strong> ativo até{' '}
+              <strong>{formatDate(currentActive.expiresAt)}</strong>. Só pode ter uma subscrição
+              ativa: ao confirmar, o pacote atual é substituído por{' '}
+              <strong>{activePackage.name}</strong> a partir de hoje.
+            </div>
+          )}
 
           {/* Indicador de passos */}
           <div className="mt-4 flex items-center gap-2 text-[11px]">
@@ -600,7 +631,7 @@ function Packages() {
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                       {formatCurrency(activePrice)} por mês × {months} ={' '}
                       <strong>{formatCurrency(activeTotal)}</strong> ({months * 30} dias)
-                      {renewTarget ? ', somados ao período atual se ainda estiver ativo.' : '.'}
+                      {isExtension ? ', somados ao período atual.' : '.'}
                     </p>
                   </div>
 
@@ -665,18 +696,6 @@ function Packages() {
                         Será enviado um pedido M-Pesa para este número.
                       </p>
                     </div>
-
-                    <label className="mt-3 flex items-start gap-2">
-                      <input
-                        type="checkbox"
-                        checked={autoRenew}
-                        onChange={(e) => setAutoRenew(e.target.checked)}
-                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                      />
-                      <span className="text-xs text-slate-700 dark:text-slate-300">
-                        Ativar renovação automática
-                      </span>
-                    </label>
                   </div>
 
                   <div className="rounded-xl bg-sky-50 px-3 py-2.5 text-xs text-sky-800 dark:bg-sky-950/30 dark:text-sky-300">
@@ -806,10 +825,11 @@ function Packages() {
           <div className="grid gap-3 sm:grid-cols-2">
             {subscriptions.map((sub) => {
               const isActive = isSubscriptionActive(sub);
-              // Só a subscrição principal do pacote pode ser renovada; registos
-              // antigos (já substituídos por outra subscrição) ficam só como histórico.
-              const canRenew =
-                !isActive && subscriptionByPackage[sub.packageId]?.id === sub.id;
+              // Só a subscrição principal do pacote pode ser estendida/renovada; registos
+              // antigos ou substituídos por outro pacote ficam só como histórico.
+              const canRenew = subscriptionByPackage[sub.packageId]?.id === sub.id
+                && (isActive || sub.status !== 'cancelled');
+              const inactiveLabel = sub.status === 'cancelled' ? 'Substituída' : 'Expirado';
               return (
                 <div
                   key={sub.id}
@@ -846,16 +866,9 @@ function Packages() {
                           isActive ? 'bg-emerald-500' : 'bg-rose-500'
                         }`}
                       />
-                      {isActive ? 'Ativo' : 'Expirado'}
+                      {isActive ? 'Ativo' : inactiveLabel}
                     </span>
                   </div>
-
-                  {sub.autoRenew && isActive && (
-                    <p className="mt-2 inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400">
-                      <RefreshCw className="h-3 w-3" />
-                      Renovação automática
-                    </p>
-                  )}
 
                   {canRenew && (
                     <button
@@ -863,7 +876,7 @@ function Packages() {
                       onClick={() => handleRenew(sub)}
                       className="mt-3 inline-flex w-full items-center justify-center rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
                     >
-                      Renovar subscrição
+                      {isActive ? 'Estender subscrição' : 'Renovar subscrição'}
                     </button>
                   )}
                 </div>

@@ -34,10 +34,6 @@ Subscription.init(
       type: DataTypes.DATE,
       allowNull: true
     },
-    autoRenew: {
-      type: DataTypes.BOOLEAN,
-      defaultValue: false
-    },
     paymentReference: {
       type: DataTypes.STRING,
       allowNull: true

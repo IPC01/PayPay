@@ -86,10 +86,69 @@ class SubscriptionController {
     return transaction;
   }
 
+  // Subscrições ativas (válidas) do utilizador. Por regra só deve existir uma.
+  async _findActiveSubscriptions(userId, now) {
+    return Subscription.findAll({
+      where: { userId, status: 'active', expiresAt: { [Op.gt]: now } },
+      order: [['expiresAt', 'DESC']]
+    });
+  }
+
+  // Garante uma única subscrição ativa: cancela todas as outras do utilizador.
+  async _cancelOtherActive(userId, keepId, now) {
+    await Subscription.update(
+      { status: 'cancelled', expiresAt: now },
+      {
+        where: {
+          userId,
+          status: 'active',
+          expiresAt: { [Op.gt]: now },
+          id: { [Op.ne]: keepId }
+        }
+      }
+    );
+  }
+
+  // Cobra e prolonga uma subscrição existente. Se ainda estiver válida, os meses
+  // somam-se à data de expiração atual; caso contrário começa um novo período agora.
+  async _extendSubscription({ subscription, pack, months, paymentMethod, paymentNumber, userId }) {
+    const now = new Date();
+    const price = Math.round(monthlyPrice(pack, now) * months * 100) / 100;
+
+    const stillValid = subscription.status === 'active'
+      && subscription.expiresAt
+      && new Date(subscription.expiresAt) > now;
+    const expiresAt = stillValid ? new Date(subscription.expiresAt) : new Date(now);
+    expiresAt.setDate(expiresAt.getDate() + DAYS_PER_MONTH * months);
+
+    const reference = generateReference('SUBRENEW');
+    const transaction = pack.isFree
+      ? null
+      : await this._processSubscriptionPayment({
+        price,
+        paymentMethod,
+        paymentNumber,
+        reference,
+        userId
+      });
+
+    const updates = {
+      status: 'active',
+      pricePaid: parseFloat(subscription.pricePaid || 0) + price,
+      expiresAt,
+      paymentReference: transaction?.id || subscription.paymentReference
+    };
+    if (!stillValid) updates.startedAt = now;
+
+    await subscription.update(updates);
+    await this._cancelOtherActive(userId, subscription.id, now);
+    return subscription;
+  }
+
   async subscribe(req, res) {
     try {
       const userId = req.user.userId;
-      const { packageId, autoRenew, paymentMethod, paymentNumber } = req.body;
+      const { packageId, paymentMethod, paymentNumber } = req.body;
       const months = parseMonths(req.body.months);
       const pack = await Package.findByPk(packageId);
       if (!pack || !pack.active) {
@@ -97,6 +156,17 @@ class SubscriptionController {
       }
 
       const now = new Date();
+
+      // Já tem este pacote ativo: em vez de criar outra subscrição, estende a atual.
+      const active = await this._findActiveSubscriptions(userId, now);
+      const samePackage = active.find((sub) => Number(sub.packageId) === Number(pack.id));
+      if (samePackage) {
+        const extended = await this._extendSubscription({
+          subscription: samePackage, pack, months, paymentMethod, paymentNumber, userId
+        });
+        return res.json(extended);
+      }
+
       const price = Math.round(monthlyPrice(pack, now) * months * 100) / 100;
 
       const expiresAt = new Date(now);
@@ -120,9 +190,11 @@ class SubscriptionController {
         pricePaid: price,
         startedAt: now,
         expiresAt,
-        autoRenew: Boolean(autoRenew),
         paymentReference: transaction?.id || null
       });
+
+      // Mudança de pacote: a subscrição anterior deixa de estar ativa.
+      await this._cancelOtherActive(userId, subscription.id, now);
 
       return res.json(subscription);
     } catch (error) {
@@ -133,7 +205,7 @@ class SubscriptionController {
   async renew(req, res) {
     try {
       const userId = req.user.userId;
-      const { id, autoRenew, paymentMethod, paymentNumber } = req.body;
+      const { id, paymentMethod, paymentNumber } = req.body;
       const months = parseMonths(req.body.months);
       const subscription = await Subscription.findOne({ where: { id, userId } });
       if (!subscription) {
@@ -144,40 +216,10 @@ class SubscriptionController {
         return res.status(404).json({ error: 'Package not found or inactive' });
       }
 
-      const now = new Date();
-      const price = Math.round(monthlyPrice(pack, now) * months * 100) / 100;
-
-      // Se ainda estiver válida, estende a partir da data de expiração atual;
-      // se já expirou, começa um novo período a partir de agora.
-      const stillValid = subscription.status === 'active'
-        && subscription.expiresAt
-        && new Date(subscription.expiresAt) > now;
-      const expiresAt = stillValid ? new Date(subscription.expiresAt) : new Date(now);
-      expiresAt.setDate(expiresAt.getDate() + DAYS_PER_MONTH * months);
-
-      const reference = generateReference('SUBRENEW');
-      const transaction = pack.isFree
-        ? null
-        : await this._processSubscriptionPayment({
-          price,
-          paymentMethod,
-          paymentNumber,
-          reference,
-          userId
-        });
-
-      const updates = {
-        status: 'active',
-        pricePaid: parseFloat(subscription.pricePaid || 0) + price,
-        expiresAt,
-        paymentReference: transaction?.id || subscription.paymentReference
-      };
-      if (!stillValid) updates.startedAt = now;
-      if (typeof autoRenew === 'boolean') updates.autoRenew = autoRenew;
-
-      await subscription.update(updates);
-
-      return res.json(subscription);
+      const extended = await this._extendSubscription({
+        subscription, pack, months, paymentMethod, paymentNumber, userId
+      });
+      return res.json(extended);
     } catch (error) {
       return res.status(error.statusCode || 500).json({ error: error.message });
     }

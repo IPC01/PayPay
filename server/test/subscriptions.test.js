@@ -28,6 +28,13 @@ function setup(t, { isFree = false, responseCode = 'INS-0' } = {}) {
   t.mock.method(models.Package, 'findByPk', async () => pack);
   t.mock.method(models.Subscription, 'findOne', async ({ where }) =>
     where.userId === subscription.userId ? subscription : null);
+  const activeSubscriptions = [];
+  const cancelCalls = [];
+  t.mock.method(models.Subscription, 'findAll', async () => activeSubscriptions);
+  t.mock.method(models.Subscription, 'update', async (values, options) => {
+    cancelCalls.push({ values, options });
+    return [0];
+  });
   t.mock.method(models.Subscription, 'create', async (values) => {
     const created = row({ id: randomUUID(), ...values });
     subscriptions.push(created);
@@ -61,8 +68,8 @@ function setup(t, { isFree = false, responseCode = 'INS-0' } = {}) {
     status(code) { this.statusCode = code; return this; },
     json(body) { this.body = body; return this; }
   };
-  const req = { user: { userId: 7 }, body: { packageId: 1, autoRenew: true, paymentMethod: 'mpesa', paymentNumber: '841234567' } };
-  return { req, res, subscriptions, subscription, payments, transactions, wallet };
+  const req = { user: { userId: 7 }, body: { packageId: 1, paymentMethod: 'mpesa', paymentNumber: '841234567' } };
+  return { req, res, subscriptions, subscription, payments, transactions, wallet, activeSubscriptions, cancelCalls };
 }
 
 test('subscribe uses a 20-character SUB reference and links the transaction UUID', async (t) => {
@@ -166,4 +173,60 @@ test('invalid number of months is rejected without charging', async (t) => {
   await SubscriptionController.subscribe(state.req, state.res);
   assert.equal(state.res.statusCode, 400);
   assert.equal(state.payments.length, 0);
+});
+
+test('subscribing to the package that is already active extends it instead of creating another', async (t) => {
+  const state = setup(t);
+  const currentExpiry = new Date(Date.now() + 10 * 86400000);
+  Object.assign(state.subscription, { status: 'active', expiresAt: currentExpiry });
+  state.activeSubscriptions.push(state.subscription);
+  state.req.body.months = 1;
+  await SubscriptionController.subscribe(state.req, state.res);
+  assert.equal(state.res.statusCode, 200);
+  assert.equal(state.subscriptions.length, 0);
+  assert.equal(state.subscription.status, 'active');
+  const days = (new Date(state.subscription.expiresAt) - currentExpiry) / 86400000;
+  assert.ok(days > 29.9 && days < 30.1);
+  assert.equal(state.payments[0].amount, 100);
+});
+
+test('renewing an active subscription adds the months to the current expiry', async (t) => {
+  const state = setup(t);
+  const currentExpiry = new Date(Date.now() + 5 * 86400000);
+  const startedAt = new Date('2026-01-01');
+  Object.assign(state.subscription, { status: 'active', expiresAt: currentExpiry, startedAt });
+  state.req.body.id = state.subscription.id;
+  state.req.body.months = 2;
+  await SubscriptionController.renew(state.req, state.res);
+  assert.equal(state.res.statusCode, 200);
+  assert.equal(state.subscription.startedAt, startedAt);
+  const days = (new Date(state.subscription.expiresAt) - currentExpiry) / 86400000;
+  assert.ok(days > 59.9 && days < 60.1);
+});
+
+test('subscribing to a different package keeps only the new subscription active', async (t) => {
+  const state = setup(t);
+  state.activeSubscriptions.push(row({
+    id: randomUUID(), userId: 7, packageId: 2, status: 'active',
+    expiresAt: new Date(Date.now() + 10 * 86400000)
+  }));
+  await SubscriptionController.subscribe(state.req, state.res);
+  assert.equal(state.res.statusCode, 200);
+  assert.equal(state.subscriptions.length, 1);
+  assert.equal(state.cancelCalls.length, 1);
+  const { values, options } = state.cancelCalls[0];
+  assert.equal(values.status, 'cancelled');
+  assert.equal(options.where.userId, 7);
+  assert.equal(options.where.status, 'active');
+});
+
+test('a failed payment never cancels the current active subscription', async (t) => {
+  const state = setup(t, { responseCode: 'INS-6' });
+  state.activeSubscriptions.push(row({
+    id: randomUUID(), userId: 7, packageId: 2, status: 'active',
+    expiresAt: new Date(Date.now() + 10 * 86400000)
+  }));
+  await SubscriptionController.subscribe(state.req, state.res);
+  assert.equal(state.res.statusCode, 400);
+  assert.equal(state.cancelCalls.length, 0);
 });
