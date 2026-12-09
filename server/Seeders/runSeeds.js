@@ -5,24 +5,26 @@ const seedUsers = require('./usersSeeder');
 const seedWalletTypes = require('./walletTypesSeeder');
 const seedPackages = require('./packagesSeeder');
 
-async function runSeeds() {
-  try {
-    console.log('🌱 Running seeds...');
-
-    await seedRoles();
-    await seedPermissions();
-    await seedRolePermissions();
-    await seedUsers();
-    await seedWalletTypes();
-    await seedPackages();
-
-    console.log('✅ Seeds completed');
-
-    process.exit(0);
-  } catch (error) {
-    console.error('❌ Seed error:', error);
-    process.exit(1);
-  }
+// Todos os seeders, pela ordem em que dependem uns dos outros.
+// São idempotentes: correr de novo não duplica dados.
+async function runAllSeeds() {
+  console.log('🌱 Running seeds...');
+  await seedRoles();
+  await seedPermissions();
+  await seedRolePermissions();
+  await seedUsers();
+  await seedWalletTypes();
+  await seedPackages();
+  console.log('✅ Seeds completed');
 }
 
-runSeeds();
+module.exports = runAllSeeds;
+
+if (require.main === module) {
+  runAllSeeds()
+    .then(() => process.exit(0))
+    .catch((error) => {
+      console.error('❌ Seed error:', error);
+      process.exit(1);
+    });
+}

@@ -215,6 +215,13 @@ async function ensureApprovalAndActivityColumns() {
   }
 }
 
+// Colunas e índices que o sync sem alter não cria em tabelas já existentes
+async function ensureSchema() {
+  await ensureSettingsColumns();
+  await ensureWithdrawalReferenceColumns();
+  await ensureApprovalAndActivityColumns();
+}
+
 async function startServer() {
   const port = process.env.PORT || 3005;
 
@@ -235,9 +242,7 @@ async function startServer() {
 
     await sequelize.sync(syncOptions);
     await require('./Seeders/rolesSeeder')();
-    await ensureSettingsColumns();
-    await ensureWithdrawalReferenceColumns();
-    await ensureApprovalAndActivityColumns();
+    await ensureSchema();
 
     console.log('📦 Models synced');
 
@@ -255,3 +260,4 @@ if (require.main === module) {
 
 module.exports = app;
 module.exports.startServer = startServer;
+module.exports.ensureSchema = ensureSchema;
