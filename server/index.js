@@ -185,6 +185,36 @@ async function ensureWithdrawalReferenceColumns() {
   }
 }
 
+// Colunas da aprovação de contas e do registo de atividade (o sync sem alter não altera tabelas existentes).
+// As contas existentes ficam 'approved' pelo valor por omissão; só os novos registos entram como 'pending'.
+async function ensureApprovalAndActivityColumns() {
+  const queryInterface = sequelize.getQueryInterface();
+  for (const [tableName, columnName, attributes] of [
+    ['users', 'approvalStatus', { type: DataTypes.ENUM('pending', 'approved', 'rejected'), allowNull: false, defaultValue: 'approved' }],
+    ['users', 'approvalReviewedBy', { type: DataTypes.INTEGER, allowNull: true }],
+    ['users', 'approvalReviewedAt', { type: DataTypes.DATE, allowNull: true }],
+    ['users', 'approvalNote', { type: DataTypes.TEXT, allowNull: true }],
+    ['users', 'lastLoginAt', { type: DataTypes.DATE, allowNull: true }],
+    ['users', 'lastLoginIp', { type: DataTypes.STRING(64), allowNull: true }],
+    ['audit_logs', 'details', { type: DataTypes.TEXT, allowNull: true }]
+  ]) {
+    const table = await queryInterface.describeTable(tableName);
+    if (!table[columnName]) {
+      console.log(`🔧 Adding missing ${tableName} column: ${columnName}`);
+      await queryInterface.addColumn(tableName, columnName, attributes);
+    }
+  }
+
+  const indexes = await queryInterface.showIndex('audit_logs');
+  const hasIndex = (name) => indexes.some((index) => index.name === name);
+  if (!hasIndex('audit_logs_user_created')) {
+    await queryInterface.addIndex('audit_logs', ['userId', 'createdAt'], { name: 'audit_logs_user_created' });
+  }
+  if (!hasIndex('audit_logs_created')) {
+    await queryInterface.addIndex('audit_logs', ['createdAt'], { name: 'audit_logs_created' });
+  }
+}
+
 async function startServer() {
   const port = process.env.PORT || 3005;
 
@@ -207,6 +237,7 @@ async function startServer() {
     await require('./Seeders/rolesSeeder')();
     await ensureSettingsColumns();
     await ensureWithdrawalReferenceColumns();
+    await ensureApprovalAndActivityColumns();
 
     console.log('📦 Models synced');
 

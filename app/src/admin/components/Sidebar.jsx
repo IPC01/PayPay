@@ -1,6 +1,8 @@
+import { useCallback, useEffect, useState } from 'react';
 import DashboardSidebar from '../../shared/components/DashboardSidebar';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAccessManagement, isOperator, managementPath } from '../../helpers/roles';
+import { useAutoRefresh } from '../../helpers/useAutoRefresh';
 
 const navigation = [
   { 
@@ -13,8 +15,13 @@ const navigation = [
     label: 'Utilizadores', 
     icon: 'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z' 
   },
-  { 
-    to: '/admin/wallets', 
+  {
+    to: '/admin/activity',
+    label: 'Atividade',
+    icon: 'M3 12h4l3-8 4 16 3-8h4'
+  },
+  {
+    to: '/admin/wallets',
     label: 'Carteiras', 
     icon: 'M12 6v6m0 0v6m0-6h6m-6 0H6' 
   },
@@ -60,12 +67,35 @@ const navigation = [
   }
 ];
 
+// Indicadores de trabalho pendente em cada secção do menu
+const BADGE_KEYS = {
+  '/admin/users': 'pendingApprovalCount',
+  '/admin/kyc': 'pendingKycCount',
+  '/admin/tickets': 'openTicketCount'
+};
+
 function Sidebar(props) {
-  const { user } = useAuth();
+  const { user, authRequest } = useAuth();
+  const [counts, setCounts] = useState({});
+
+  const loadCounts = useCallback(async () => {
+    try {
+      setCounts(await authRequest('/api/admin/pending-counts'));
+    } catch {
+      // os indicadores são opcionais; o menu continua a funcionar sem eles
+    }
+  }, [authRequest]);
+
+  useEffect(() => {
+    loadCounts();
+  }, [loadCounts]);
+  useAutoRefresh(loadCounts, 30000);
+
   const items = navigation.map((item) => ({
     ...item,
     to: managementPath(user, item.to),
-    label: isOperator(user) && item.to === '/admin/users' ? 'Clientes' : item.label
+    label: isOperator(user) && item.to === '/admin/users' ? 'Clientes' : item.label,
+    badge: BADGE_KEYS[item.to] ? counts[BADGE_KEYS[item.to]] || 0 : 0
   })).filter((item) => canAccessManagement(user, item.to));
   return <DashboardSidebar navigation={items} {...props} />;
 }

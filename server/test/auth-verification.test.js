@@ -118,9 +118,32 @@ test('registration requires the code sent to the given email', async (t) => {
   assert.equal(created.length, 0);
 
   const result = await AuthService.register('Rui', 'rui@example.test', 'secret123', otpToken, sent[0].code);
-  assert.ok(result.token);
-  assert.equal(result.expiresIn, 1800);
-  const claims = jwt.verify(result.token, process.env.JWT_SECRET);
-  assert.equal(claims.exp - claims.iat, 30 * 60);
+  // A conta nova fica por aprovar: sem sessão até o administrador/operador aprovar
+  assert.equal(result.pendingApproval, true);
+  assert.equal(result.token, undefined);
+  assert.equal(result.user.approvalStatus, 'pending');
   assert.equal(created.length, 1);
+  assert.equal(created[0].approvalStatus, 'pending');
+});
+
+test('accounts awaiting approval or rejected cannot request a login code', async (t) => {
+  const passwordHash = await bcrypt.hash('secret123', 4);
+  const sent = captureCodes(t);
+  for (const [approvalStatus, code] of [['pending', 'ACCOUNT_PENDING'], ['rejected', 'ACCOUNT_REJECTED']]) {
+    const user = { id: 11, email: `${approvalStatus}@example.test`, passwordHash, isActive: true, approvalStatus };
+    t.mock.method(models.User, 'findOne', async () => user);
+    await assert.rejects(AuthService.verifyCredentials(user.email, 'secret123'), (err) => err.code === code && err.status === 403);
+    await assert.rejects(AuthService.login(user.email, 'secret123', 'x', '123456'), (err) => err.code === code);
+    models.User.findOne.mock.restore();
+  }
+  assert.equal(sent.length, 0);
+});
+
+test('auth middleware rejects sessions of accounts that are not approved', async (t) => {
+  t.mock.method(models.User, 'findByPk', async () => ({ id: 8, roleId: 2, isActive: true, approvalStatus: 'pending', Role: { name: 'user' } }));
+  const { token } = AuthService.createSessionToken({ id: 8, email: 'p@example.test', roleId: 2 });
+  const { res, nextCalled } = await runMiddleware(token);
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, 'ACCOUNT_PENDING');
 });

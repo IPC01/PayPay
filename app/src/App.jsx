@@ -18,6 +18,7 @@ import TransactionsC2B from './client/pages/TransactionsC2B';
 import Tickets from './client/pages/Tickets';
 import AdminDashboard from './admin/pages/AdminDashboard';
 import AdminUsers from './admin/pages/AdminUsers';
+import AdminActivity from './admin/pages/AdminActivity';
 import AdminWallets from './admin/pages/AdminWallets';
 import AdminWalletTypes from './admin/pages/AdminWalletTypes';
 import AdminTransactions from './admin/pages/AdminTransactions';
@@ -93,6 +94,7 @@ function App() {
           {[
             ['', <AdminDashboard />],
             ['users', <AdminUsers />],
+            ['activity', <AdminActivity />],
             ['wallets', <AdminWallets />],
             ['transactions', <AdminTransactions />],
             ['tickets', <AdminTickets />],
@@ -175,6 +177,14 @@ function App() {
             element={
               <AdminRoute>
                 <AdminUsers />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/activity"
+            element={
+              <AdminRoute>
+                <AdminActivity />
               </AdminRoute>
             }
           />

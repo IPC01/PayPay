@@ -9,6 +9,7 @@ import { useAutoRefresh } from '../../helpers/useAutoRefresh';
 const PAGE_TITLES = [
   { path: '/admin/legal-pages', label: 'Páginas Legais' },
   { path: '/admin/users', label: 'Utilizadores' },
+  { path: '/admin/activity', label: 'Atividade' },
   { path: '/admin/wallets', label: 'Carteiras' },
   { path: '/admin/transactions', label: 'Transações' },
   { path: '/admin/tickets', label: 'Tickets' },

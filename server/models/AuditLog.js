@@ -35,6 +35,12 @@ AuditLog.init(
 
     userAgent: {
       type: DataTypes.STRING
+    },
+
+    // Contexto adicional em JSON (método, rota, código de resposta, alvo de uma ação de gestão, ...)
+    details: {
+      type: DataTypes.TEXT,
+      allowNull: true
     }
   },
   {

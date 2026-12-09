@@ -2,7 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 
-const { User, Role } = require('../models');
+const { User, Role, Notification } = require('../models');
 const EmailService = require('./EmailService');
 
 const twoFactorChallenges = new Map();
@@ -32,6 +32,34 @@ class OtpRateLimitError extends Error {
     this.code = 'OTP_RATE_LIMITED';
     this.status = 429;
     this.retryAfter = retryAfterSeconds;
+  }
+}
+
+class AccountAccessError extends Error {
+  constructor(message, code) {
+    super(message);
+    this.name = 'AccountAccessError';
+    this.code = code;
+    this.status = 403;
+  }
+}
+
+// Conta por aprovar, rejeitada ou bloqueada: recusa antes de enviar o código de verificação.
+function assertAccountCanSignIn(user) {
+  if (user.approvalStatus === 'pending') {
+    throw new AccountAccessError(
+      'A sua conta foi registada e aguarda aprovação pela equipa. Receberá um email quando for aprovada.',
+      'ACCOUNT_PENDING'
+    );
+  }
+  if (user.approvalStatus === 'rejected') {
+    throw new AccountAccessError(
+      'O registo da sua conta não foi aprovado. Contacte o suporte para mais informações.',
+      'ACCOUNT_REJECTED'
+    );
+  }
+  if (user.isActive === false) {
+    throw new AccountAccessError('A sua conta está bloqueada. Contacte o suporte.', 'ACCOUNT_BLOCKED');
   }
 }
 
@@ -198,6 +226,8 @@ class AuthService {
       throw new Error('Invalid credentials');
     }
 
+    assertAccountCanSignIn(user);
+
     const release = reserveOtpSend(user.email);
     const { code, otpToken, challengeId } = this.createVerificationChallenge(twoFactorChallenges, {
       userId: user.id,
@@ -286,24 +316,48 @@ class AuthService {
     const passwordHash = await bcrypt.hash(password, 10);
     const userRole = await Role.findOne({ where: { name: 'user' } });
 
+    // O cliente só acede à plataforma depois de o administrador ou operador aprovar o registo,
+    // por isso não é emitida sessão aqui.
     const user = await User.create({
       name,
       email,
       passwordHash,
-      roleId: userRole ? userRole.id : 2
+      roleId: userRole ? userRole.id : 2,
+      approvalStatus: 'pending'
     });
 
-    const session = this.createSessionToken(user);
+    await this.notifyStaffOfPendingAccount(user);
 
     return {
+      pendingApproval: true,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
-        roleId: user.roleId
-      },
-      ...session
+        roleId: user.roleId,
+        approvalStatus: user.approvalStatus
+      }
     };
+  }
+
+  // Avisa administradores e operadores (notificação na plataforma) de que há uma conta por aprovar.
+  async notifyStaffOfPendingAccount(user) {
+    try {
+      const staff = await User.findAll({
+        attributes: ['id'],
+        where: { isActive: true },
+        include: [{ model: Role, attributes: [], where: { name: ['admin', 'operator'] } }]
+      });
+      if (!staff.length) return;
+      await Notification.bulkCreate(staff.map((member) => ({
+        userId: member.id,
+        title: 'Nova conta por aprovar',
+        message: `${user.name} (${user.email}) registou-se e aguarda aprovação.`,
+        type: 'warning'
+      })));
+    } catch (error) {
+      console.warn('[auth] não foi possível notificar a equipa do novo registo:', error.message);
+    }
   }
 
   verifyTwoFactorCode({ otpToken, code, userId, email }) {
@@ -342,6 +396,8 @@ class AuthService {
     if (!match) {
       throw new Error('Invalid credentials');
     }
+
+    assertAccountCanSignIn(user);
 
     this.verifyTwoFactorCode({
       otpToken,

@@ -7,6 +7,7 @@ import { useConfirmation } from '../../contexts/ConfirmationContext';
 import { useSettings } from '../../contexts/SettingsContext';
 import { isStaff, managementPath, roleLabel } from '../../helpers/roles';
 import { useAutoRefresh } from '../../helpers/useAutoRefresh';
+import AccountActivity from '../components/AccountActivity';
 
 const KYC_STYLES = {
   APPROVED: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-200',
@@ -403,6 +404,11 @@ function Profile() {
             </span>
           </div>
         </section>
+      </div>
+
+      {/* Histórico de sessões e operações da própria conta */}
+      <div id="atividade" className="scroll-mt-20">
+        <AccountActivity />
       </div>
 
       {/* Zona de perigo */}

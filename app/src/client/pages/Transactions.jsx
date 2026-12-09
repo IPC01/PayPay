@@ -237,7 +237,9 @@ function Transactions({ adminView = false, wallet = null }) {
       searchTerm === '' ||
       tx.id.toString().includes(searchTerm) ||
       tx.walletCode?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.description?.toLowerCase().includes(searchTerm.toLowerCase());
+      tx.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      tx.reference?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      tx.phone?.toString().includes(searchTerm.trim());
     return matchesStatus && matchesType && matchesSearch;
   });
 
@@ -626,7 +628,7 @@ function Transactions({ adminView = false, wallet = null }) {
           </svg>
           <input
             type="text"
-            placeholder="Buscar por ID, carteira ou descrição..."
+            placeholder="Pesquisar por referência, telefone, carteira ou ID..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full rounded-xl border border-slate-300 py-2 pl-10 pr-4 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white sm:w-80"

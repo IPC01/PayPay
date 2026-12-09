@@ -1,10 +1,29 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import Header from './Header';
 import Sidebar from './Sidebar';
+import { useAuth } from '../../contexts/AuthContext';
+
+// Regista cada página visitada pelo cliente no histórico de atividade (visível para a equipa)
+function usePageViewTracking() {
+  const { pathname } = useLocation();
+  const { authRequest, user } = useAuth();
+  const lastTracked = useRef(null);
+
+  useEffect(() => {
+    if (!user || lastTracked.current === pathname) return;
+    lastTracked.current = pathname;
+    authRequest('/api/audit/events', {
+      method: 'POST',
+      body: { action: 'page_view', entity: 'Page', entityId: pathname, path: pathname }
+    }).catch(() => {});
+  }, [pathname, user, authRequest]);
+}
 
 function Layout({ children }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  usePageViewTracking();
 
   const contentOffsetClass = sidebarCollapsed ? 'md:pl-16' : 'md:pl-60';
 

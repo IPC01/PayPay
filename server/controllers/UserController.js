@@ -1,5 +1,5 @@
 const bcrypt = require('bcryptjs');
-const { User, Role, Permission } = require('../models');
+const { User, Role, Permission, Kyc } = require('../models');
 const { saveBase64Image } = require('../helpers/imageStorage');
 const { isOperator } = require('../middleware/staffAccess');
 
@@ -69,8 +69,17 @@ class UserController {
   async getAll(req, res) {
     try {
       const users = await User.findAll({
-        attributes: ['id', 'name', 'email', 'createdAt', 'isActive'],
+        attributes: [
+          'id', 'name', 'email', 'createdAt', 'isActive', 'profilePhotoUrl',
+          'approvalStatus', 'approvalReviewedAt', 'approvalNote', 'lastLoginAt'
+        ],
+        order: [['createdAt', 'DESC']],
         include: [
+          {
+            model: Kyc,
+            attributes: ['id', 'status', 'type'],
+            required: false
+          },
           {
             model: Role,
             ...(isOperator(req.user) ? { where: { name: 'user' } } : {}),
@@ -100,7 +109,7 @@ class UserController {
       const { id } = req.params;
 
       const user = await User.findByPk(id, {
-        attributes: ['id', 'name', 'email', 'isActive'],
+        attributes: ['id', 'name', 'email', 'isActive', 'approvalStatus', 'createdAt', 'lastLoginAt', 'profilePhotoUrl'],
         include: [
           {
             model: Role,

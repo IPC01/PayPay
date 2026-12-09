@@ -542,11 +542,18 @@ function RegisterView() {
     setLoading(true);
 
     try {
-      const userData = await register(name, email, password, { otpToken, otp });
+      const result = await register(name, email, password, { otpToken, otp });
+
+      if (result?.pendingApproval) {
+        // A conta foi criada mas só fica acessível depois da aprovação da equipa
+        setStep('pending');
+        setLoading(false);
+        return;
+      }
 
       setSuccess('Conta registada com sucesso! Redirecionando...');
 
-      const destination = isStaff(userData) ? managementPath(userData) : '/client/profile';
+      const destination = isStaff(result) ? managementPath(result) : '/client/profile';
       setTimeout(() => navigate(destination, { replace: true }), 1500);
     } catch (err) {
       setError(err.message);
@@ -583,6 +590,36 @@ function RegisterView() {
             <BackButton onClick={handleBack} />
           </div>
 
+          {step === 'pending' ? (
+            <div className="space-y-4 text-center" role="status">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <div>
+                <h1 className="text-lg font-bold text-gray-900" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
+                  Conta criada, aguarda aprovação
+                </h1>
+                <p className="mt-2 text-sm text-gray-600">
+                  Recebemos o seu registo. A nossa equipa vai verificar os seus dados e
+                  enviaremos um email para <strong className="text-gray-900">{email}</strong> assim que a conta for aprovada.
+                </p>
+              </div>
+              <ol className="space-y-2 rounded-xl bg-gray-50 p-4 text-left text-xs text-gray-600">
+                <li className="flex gap-2"><span className="font-bold text-emerald-600">✓</span> Email confirmado</li>
+                <li className="flex gap-2"><span className="font-bold text-amber-600">2</span> Revisão dos dados pela equipa</li>
+                <li className="flex gap-2"><span className="font-bold text-gray-400">3</span> Acesso à plataforma</li>
+              </ol>
+              <Link
+                to="/login"
+                className="block w-full rounded-lg bg-gray-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-gray-900"
+              >
+                Voltar ao início de sessão
+              </Link>
+            </div>
+          ) : (
+          <>
           <div className="mb-5">
             <h1 className="text-lg font-bold text-gray-900" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>
               {step === 'details' ? 'Criar conta' : 'Verifique seu email'}
@@ -714,7 +751,7 @@ function RegisterView() {
               disabled={loading}
               className="w-full rounded-lg bg-gray-800 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-gray-800/20 transition-all duration-200 hover:bg-gray-900 hover:shadow-lg hover:shadow-gray-800/30 focus:outline-none focus:ring-2 focus:ring-gray-700 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {loading ? <LoadingSpinner /> : (step === 'details' ? 'Continuar' : 'Confirmar e entrar')}
+              {loading ? <LoadingSpinner /> : (step === 'details' ? 'Continuar' : 'Criar conta')}
             </button>
           </form>
 
@@ -723,6 +760,8 @@ function RegisterView() {
               Já tem conta? <span className="font-semibold">Entrar</span>
             </Link>
           </div>
+          </>
+          )}
         </div>
       </div>
     </div>

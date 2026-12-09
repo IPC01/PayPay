@@ -41,4 +41,9 @@ router.get('/me', authMiddleware, (req, res) =>
   AuthController.me(req, res)
 );
 
+// Histórico de atividade da própria conta
+router.get('/activity', authMiddleware, (req, res) =>
+  AuthController.myActivity(req, res)
+);
+
 module.exports = router;

@@ -118,6 +118,11 @@ export function AuthProvider({ children }) {
       body: { name, email, password, otpToken: twoFactor.otpToken, otp: twoFactor.otp }
     });
 
+    // Conta nova aguarda aprovação do administrador/operador: não há sessão a abrir
+    if (data.pendingApproval || !data.token) {
+      return { pendingApproval: true, user: data.user, message: data.message };
+    }
+
     storeSession(data.token);
     setSessionExpired(false);
     setToken(data.token);

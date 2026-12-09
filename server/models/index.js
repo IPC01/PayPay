@@ -123,6 +123,17 @@ Notification.belongsTo(User, {
   foreignKey: 'userId'
 });
 
+// Registo de atividade: sem chave estrangeira para o histórico sobreviver à remoção do utilizador
+User.hasMany(AuditLog, {
+  foreignKey: 'userId',
+  constraints: false
+});
+
+AuditLog.belongsTo(User, {
+  foreignKey: 'userId',
+  constraints: false
+});
+
 WalletType.hasMany(TransactionFee, {
   foreignKey: 'walletTypeId'
 });

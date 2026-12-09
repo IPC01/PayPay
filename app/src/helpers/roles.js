@@ -4,7 +4,7 @@ export const isOperator = (user) => ['operator', 'support'].includes(roleName(us
 export const isStaff = (user) => isAdmin(user) || isOperator(user);
 export const roleLabel = (user) => isAdmin(user) ? 'Administrador' : isOperator(user) ? 'Operador' : 'Cliente';
 
-const operatorPages = new Set(['users', 'wallets', 'transactions', 'tickets', 'kyc', 'subscriptions', 'profile', 'notifications']);
+const operatorPages = new Set(['users', 'activity', 'wallets', 'transactions', 'tickets', 'kyc', 'subscriptions', 'profile', 'notifications']);
 
 export function managementPath(user, path = '/admin') {
   return isOperator(user) ? path.replace(/^\/admin(?=\/|$)/, '/operador') : path;

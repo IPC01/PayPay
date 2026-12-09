@@ -6,18 +6,18 @@ import { useUi } from '../../contexts/UiContext';
 import { useAutoRefresh } from '../../helpers/useAutoRefresh';
 
 const PAGE_TITLES = [
-  { path: '/client/c2b', label: 'C2B (Depósito)' },
+  { path: '/client/c2b', label: 'Receber (C2B)' },
   { path: '/client/transactions', label: 'Transações' },
   { path: '/client/wallets', label: 'Carteiras' },
-  { path: '/client/withdrawals', label: 'Saque' },
-  { path: '/client/tokens', label: 'Chaves de Acesso' },
-  { path: '/client/tickets', label: 'Tickets' },
+  { path: '/client/withdrawals', label: 'Levantar (B2C)' },
+  { path: '/client/tokens', label: 'Chaves API' },
+  { path: '/client/tickets', label: 'Suporte' },
   { path: '/client/packages', label: 'Pacotes' },
-  { path: '/client/kyc', label: 'KYC' },
-  { path: '/client/legal', label: 'Legais' },
+  { path: '/client/kyc', label: 'Verificação (KYC)' },
+  { path: '/client/legal', label: 'Termos e políticas' },
   { path: '/client/profile', label: 'Meu Perfil' },
   { path: '/client/notifications', label: 'Notificações' },
-  { path: '/client', label: 'Dashboard' }
+  { path: '/client', label: 'Painel' }
 ];
 
 function getPageTitle(pathname) {

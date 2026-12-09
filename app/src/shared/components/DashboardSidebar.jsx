@@ -45,7 +45,7 @@ function DashboardSidebar({ navigation, collapsed, setCollapsed, mobileOpen, set
   }, [mobileOpen, setMobileOpen]);
 
   const linkClass = (isActive) =>
-    `flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors md:min-h-10 ${
+    `relative flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors md:min-h-10 ${
       isActive
         ? 'bg-gray-800 text-white dark:bg-slate-700'
         : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white'
@@ -82,7 +82,15 @@ function DashboardSidebar({ navigation, collapsed, setCollapsed, mobileOpen, set
                 <svg aria-hidden="true" className="h-4 w-4 flex-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
                 </svg>
-                <span className={labelClass}>{item.label}</span>
+                <span className={`${labelClass} min-w-0 flex-1 truncate`}>{item.label}</span>
+                {item.badge > 0 && (
+                  <span
+                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold leading-none text-white ${collapsed ? 'md:absolute md:right-1 md:top-1 md:h-4 md:min-w-4 md:px-1 md:text-[10px]' : ''}`}
+                    aria-label={`${item.badge} pendentes`}
+                  >
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                )}
               </NavLink>
             ))}
             <a href={apiUrl('/docs')} target="_blank" rel="noreferrer" title="Documentação" className={linkClass(false)}>

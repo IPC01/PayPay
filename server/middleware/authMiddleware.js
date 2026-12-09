@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { tokenBlacklist } = require('../controllers/AuthController');
 const { User, Role } = require('../models');
+const { trackRequestActivity } = require('../helpers/auditLogger');
 
 async function authMiddleware(req, res, next) {
   const header = req.headers.authorization;
@@ -34,13 +35,23 @@ async function authMiddleware(req, res, next) {
   }
   try {
     const user = await User.findByPk(req.user.userId, {
-      attributes: ['id', 'roleId', 'isActive'],
+      attributes: ['id', 'roleId', 'isActive', 'approvalStatus'],
       include: [{ model: Role, attributes: ['name'] }]
     });
     if (!user || !user.isActive) return res.status(403).json({ error: 'Conta bloqueada ou indisponível' });
+    // Contas por aprovar ou rejeitadas não acedem à plataforma, mesmo com um token emitido antes
+    if (user.approvalStatus && user.approvalStatus !== 'approved') {
+      return res.status(403).json({
+        error: user.approvalStatus === 'pending'
+          ? 'A sua conta aguarda aprovação pela equipa.'
+          : 'O registo da sua conta não foi aprovado.',
+        code: user.approvalStatus === 'pending' ? 'ACCOUNT_PENDING' : 'ACCOUNT_REJECTED'
+      });
+    }
     req.user.roleId = user.roleId;
     req.user.roleName = user.Role?.name;
 
+    trackRequestActivity(req, res);
     next();
   } catch (err) {
     return res.status(500).json({ error: err.message });

@@ -406,6 +406,56 @@ class EmailService {
     });
   }
 
+  // Resultado da revisão do registo pelo administrador/operador.
+  async sendAccountReview({ to, name, approved, note, loginUrl }) {
+    const platformName = getPlatformName();
+    const displayName = name ? escapeHtml(name) : '';
+    const greeting = displayName ? `Ol&aacute;, ${displayName},` : 'Ol&aacute;,';
+    const greetingText = name ? `Olá ${name},` : 'Olá,';
+    const cleanNote = typeof note === 'string' && note.trim() ? note.trim() : '';
+
+    const subject = approved
+      ? `A sua conta foi aprovada - ${platformName}`
+      : `Registo não aprovado - ${platformName}`;
+    const title = approved ? 'Conta aprovada' : 'Registo não aprovado';
+    const intro = approved
+      ? `A sua conta na ${platformName} foi aprovada. Já pode iniciar sessão e usar a plataforma.`
+      : `Analisámos o seu registo na ${platformName} e, neste momento, não foi possível aprová-lo.`;
+
+    const noteHtml = cleanNote
+      ? `<p style="margin:12px 0 0 0;padding:12px 14px;background:#f9fafb;border-left:3px solid #0f766e;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#374151;">${escapeHtml(cleanNote)}</p>`
+      : '';
+
+    const bodyHtml = `
+      <p style="margin:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1f2937;">${greeting}</p>
+      <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1f2937;">${escapeHtml(intro)}</p>
+      ${noteHtml}
+      ${approved && loginUrl ? renderButton(loginUrl, 'Iniciar sessão') : ''}
+      ${approved ? '' : '<p style="margin:12px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#6b7280;">Se tiver dúvidas, responda a este email ou contacte o suporte.</p>'}`;
+
+    const html = renderLayout({
+      platformName,
+      preheader: intro,
+      title,
+      bodyHtml
+    });
+
+    return this.sendMail({
+      to,
+      subject,
+      text: [
+        greetingText,
+        '',
+        intro,
+        ...(cleanNote ? ['', cleanNote] : []),
+        ...(approved && loginUrl ? ['', `Iniciar sessão: ${loginUrl}`] : []),
+        '',
+        `Equipa ${platformName}`
+      ].join('\n'),
+      html
+    });
+  }
+
   async sendPasswordReset({ to, name, resetUrl }) {
     if (!resetUrl || typeof resetUrl !== 'string' || !resetUrl.trim()) {
       throw new EmailSendError(

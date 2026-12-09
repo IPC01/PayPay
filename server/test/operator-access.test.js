@@ -224,3 +224,35 @@ test('startup creates only missing roles without duplicating existing operators'
   assert.equal(roles.length, 3);
   assert.equal(roles.find((role) => role.name === 'operator').id, 79);
 });
+
+test('staff approve or reject client registrations; operators cannot review staff accounts', async (t) => {
+  const { users, request } = await setup(t);
+  const EmailService = require('../services/EmailService');
+  const emails = [];
+  t.mock.method(EmailService, 'sendAccountReview', async (message) => { emails.push(message); });
+
+  users[2].approvalStatus = 'pending';
+  // Enquanto pendente, a sessão do cliente é recusada
+  const blocked = await request(2, '/users/2');
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.code, 'ACCOUNT_PENDING');
+
+  // Rejeitar exige motivo
+  assert.equal((await request(3, '/admin/users/2/reject', 'POST', {})).status, 400);
+  const rejected = await request(3, '/admin/users/2/reject', 'POST', { note: 'Dados inválidos' });
+  assert.equal(rejected.status, 200);
+  assert.equal(users[2].approvalStatus, 'rejected');
+  assert.equal(users[2].approvalReviewedBy, 3);
+  assert.equal((await request(2, '/users/2')).body.code, 'ACCOUNT_REJECTED');
+
+  const approved = await request(3, '/admin/users/2/approve', 'POST', {});
+  assert.equal(approved.status, 200);
+  assert.equal(users[2].approvalStatus, 'approved');
+  assert.equal((await request(2, '/users/2')).status, 200);
+  assert.deepEqual(emails.map((message) => message.approved), [false, true]);
+
+  // Operador não revê contas da equipa; cliente não acede às rotas de revisão
+  assert.equal((await request(3, '/admin/users/1/approve', 'POST', {})).status, 403);
+  assert.equal((await request(2, '/admin/users/2/approve', 'POST', {})).status, 403);
+  assert.equal((await request(2, '/admin/activity')).status, 403);
+});

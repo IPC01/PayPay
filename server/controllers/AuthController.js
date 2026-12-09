@@ -1,17 +1,45 @@
 const AuthService = require('../services/AuthService');
-const { User, Role } = require('../models');
-const { createAuditLog } = require('../helpers/auditLogger');
+const { Op } = require('sequelize');
+const { User, Role, AuditLog } = require('../models');
+const { createAuditLog, logActivity, clientIp, serializeActivity } = require('../helpers/auditLogger');
 
 // simples "logout" via blacklist em memória (MVP)
 const tokenBlacklist = new Set();
+
+const EXPOSED_ERROR_CODES = new Set([
+  'EMAIL_SEND_FAILED',
+  'OTP_RATE_LIMITED',
+  'ACCOUNT_PENDING',
+  'ACCOUNT_REJECTED',
+  'ACCOUNT_BLOCKED'
+]);
 
 function sendCodeError(res, err, fallbackStatus) {
   if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
   return res.status(err.status || fallbackStatus).json({
     error: err.message,
-    ...(err.code === 'EMAIL_SEND_FAILED' || err.code === 'OTP_RATE_LIMITED' ? { code: err.code } : {}),
+    ...(EXPOSED_ERROR_CODES.has(err.code) ? { code: err.code } : {}),
     ...(err.retryAfter ? { retryAfter: err.retryAfter } : {})
   });
+}
+
+// Tentativas falhadas numa conta existente ficam no histórico do cliente (sinal de acesso indevido).
+async function logFailedSignIn(req, email, err) {
+  if (!email) return;
+  try {
+    const user = await User.findOne({ where: { email }, attributes: ['id'] });
+    if (!user) return;
+    const reason = err.code || (err.message === 'Invalid credentials' ? 'INVALID_PASSWORD' : 'INVALID_CODE');
+    await logActivity(req, {
+      userId: user.id,
+      action: 'login_failed',
+      entity: 'User',
+      entityId: user.id,
+      details: { reason }
+    });
+  } catch (_) {
+    // o registo de tentativas nunca altera a resposta
+  }
 }
 
 class AuthController {
@@ -42,6 +70,9 @@ class AuthController {
         expiresIn: result.expiresIn
       });
     } catch (err) {
+      if (err.code !== 'OTP_RATE_LIMITED' && err.code !== 'EMAIL_SEND_FAILED') {
+        await logFailedSignIn(req, req.body?.email, err);
+      }
       return sendCodeError(res, err, 401);
     }
   }
@@ -52,12 +83,17 @@ class AuthController {
 
       const result = await AuthService.register(name, email, password, otpToken, otp);
 
+      await logActivity(req, {
+        userId: result.user.id,
+        action: 'register',
+        entity: 'User',
+        entityId: result.user.id
+      });
+
       return res.status(201).json({
-        message: 'User created successfully',
-        user: result.user,
-        token: result.token,
-        expiresIn: result.expiresIn,
-        expiresAt: result.expiresAt
+        message: 'Conta criada. Aguarda aprovação da equipa antes de poder entrar.',
+        pendingApproval: true,
+        user: result.user
       });
 
     } catch (err) {
@@ -73,14 +109,16 @@ class AuthController {
 
       const result = await AuthService.login(email, password, otpToken, otp);
 
-      await createAuditLog({
-        userId: result.userId || null,
+      await logActivity(req, {
+        userId: result.userId,
         action: 'login',
         entity: 'User',
-        entityId: String(result.userId || ''),
-        ip: req.ip,
-        userAgent: req.headers['user-agent']
+        entityId: result.userId
       });
+      await User.update(
+        { lastLoginAt: new Date(), lastLoginIp: clientIp(req) },
+        { where: { id: result.userId } }
+      ).catch((error) => console.warn('[auth] lastLoginAt não atualizado:', error.message));
 
       return res.json({
         message: 'Login successful',
@@ -90,9 +128,8 @@ class AuthController {
       });
 
     } catch (err) {
-      return res.status(401).json({
-        error: err.message
-      });
+      await logFailedSignIn(req, req.body?.email, err);
+      return sendCodeError(res, err, 401);
     }
   }
 
@@ -154,7 +191,7 @@ class AuthController {
   async me(req, res) {
     try {
       const user = await User.findByPk(req.user.userId, {
-        attributes: ['id', 'name', 'email', 'createdAt', 'profilePhotoUrl', 'roleId'],
+        attributes: ['id', 'name', 'email', 'createdAt', 'profilePhotoUrl', 'roleId', 'lastLoginAt', 'lastLoginIp', 'approvalStatus'],
         include: [{ model: Role, attributes: ['id', 'name'] }]
       });
 
@@ -163,6 +200,44 @@ class AuthController {
       }
 
       return res.json(user);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  // GET /api/auth/activity — histórico da própria conta (sessões, tentativas falhadas e operações).
+  // As páginas visitadas ficam de fora: só interessam à equipa e tornariam a lista ilegível.
+  async myActivity(req, res) {
+    try {
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+      const where = {
+        userId: req.user.userId,
+        action: { [Op.notIn]: ['page_view', 'view_wallets_page'] }
+      };
+      if (req.query.category === 'security') {
+        where.action = { [Op.in]: ['login', 'logout', 'login_failed', 'register'] };
+      }
+
+      const { rows, count } = await AuditLog.findAndCountAll({
+        where,
+        order: [['createdAt', 'DESC']],
+        limit,
+        offset: (page - 1) * limit
+      });
+
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const failedLogins30d = await AuditLog.count({
+        where: { userId: req.user.userId, action: 'login_failed', createdAt: { [Op.gte]: since } }
+      });
+
+      return res.json({
+        items: rows.map(serializeActivity),
+        total: count,
+        page,
+        pages: Math.max(1, Math.ceil(count / limit)),
+        failedLogins30d
+      });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
